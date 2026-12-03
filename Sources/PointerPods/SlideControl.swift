@@ -16,6 +16,18 @@ final class PowerPointSlides {
         }
     }
 
+    /// Whether PowerPoint has a slideshow open, or nil if it can't be asked (not running, or not allowed).
+    func isSlideshowOpen() -> Bool? {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: Displays.powerPointBundleID).isEmpty
+        else { return false }
+        var error: NSDictionary?
+        let result = NSAppleScript(source: """
+        tell application id "\(Displays.powerPointBundleID)" to return (count of slide show windows) > 0
+        """)?.executeAndReturnError(&error)
+        guard error == nil, let result else { return nil }
+        return result.booleanValue
+    }
+
     /// Returns an error message, or nil if it worked (or there was no slideshow to move).
     func go(_ direction: Direction) -> String? {
         // `tell application` would launch PowerPoint, so only talk to it when it's running.
@@ -53,6 +65,17 @@ final class StemPressListener {
     private(set) var isActive = false
 
     private var targets: [(MPRemoteCommand, Any)] = []
+    /// Commands before then are dropped.
+    private var ignoreUntil = Date.distantPast
+
+    /// One press can arrive as a burst of commands (seen: 4 × pause within 0.1 s), so after a
+    /// press the next 0.4 s are ignored. Two presses come as one "next track" command anyway.
+    static let burstWindow: TimeInterval = 0.4
+
+    /// Drops commands for a while, e.g. around an audio route change, when macOS pauses by itself.
+    func ignore(for seconds: TimeInterval) {
+        ignoreUntil = max(ignoreUntil, Date().addingTimeInterval(seconds))
+    }
 
     func setActive(_ active: Bool) {
         guard active != isActive else { return }
@@ -73,8 +96,17 @@ final class StemPressListener {
         for (name, command, forward) in mapping {
             command.isEnabled = true
             targets.append((command, command.addTarget { [weak self] _ in
-                Log.write("stem press \(name) -> \(forward ? "next" : "previous") slide")
-                MainActor.assumeIsolated { forward ? self?.onNext?() : self?.onPrevious?() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let now = Date()
+                    guard now >= self.ignoreUntil else {
+                        Log.write("stem press \(name) ignored (burst or audio route change)")
+                        return
+                    }
+                    self.ignoreUntil = now.addingTimeInterval(Self.burstWindow)
+                    Log.write("stem press \(name) -> \(forward ? "next" : "previous") slide")
+                    forward ? self.onNext?() : self.onPrevious?()
+                }
                 return .success
             }))
         }

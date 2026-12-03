@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastDropoutWarning: Date?
     private var gestures = GestureDetector()
     private var slideshowRunning = false
+    /// The screen the slideshow was last seen on, and how many checks in a row missed it since.
+    private var slideshowScreen: NSScreen?
+    private var missedSlideshowChecks = 0
     /// Recent dot positions, so a gesture can put the dot back where it was before the hand moved.
     private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
     private var dotFrozenUntil: TimeInterval = 0
@@ -100,9 +103,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Listens for AirPods presses only while a PowerPoint slideshow is on screen, so a press
     /// plays and pauses music the rest of the time.
     private func updateStemPresses() {
-        slideshowRunning = Displays.slideshowScreen() != nil
+        updateSlideshowRunning()
         stemPresses.setActive(prefs.pressChangesSlides && slideshowRunning && recorder == nil)
         updateMotion()
+    }
+
+    /// A slideshow counts as running while a PowerPoint window covers a whole screen. Animations
+    /// (and Mission Control) shrink that window for a moment, so one miss isn't trusted: PowerPoint
+    /// is asked directly, and if it can't answer the slideshow counts as gone after three misses.
+    private func updateSlideshowRunning() {
+        if let screen = Displays.slideshowScreen() {
+            if missedSlideshowChecks > 0 { Log.write("slideshow window back after \(missedSlideshowChecks) missed checks") }
+            slideshowRunning = true
+            slideshowScreen = screen
+            missedSlideshowChecks = 0
+            return
+        }
+        guard slideshowRunning else { return }
+        missedSlideshowChecks += 1
+        let open = slides.isSlideshowOpen()
+        if missedSlideshowChecks == 1, open != false {
+            Log.write("slideshow window not covering the screen; PowerPoint says open: \(open.map { "\($0)" } ?? "no answer")")
+        }
+        if open == false || (open == nil && missedSlideshowChecks >= 3) {
+            slideshowRunning = false
+            slideshowScreen = nil
+            missedSlideshowChecks = 0
+        }
     }
 
     /// Hand gestures (double tap, flick) work during a slideshow even while the dot is hidden.
@@ -254,6 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Repeated dropouts while pointing usually mean Automatic Ear Detection is on and the
     /// AirPod is out of the ear.
     private func connectionChanged(_ connected: Bool) {
+        // macOS sends "pause" when the AirPods' audio route changes: not a press.
+        stemPresses.ignore(for: 2)
         guard !connected else { return }
         let now = Date()
         recentDisconnects = recentDisconnects.filter { now.timeIntervalSince($0) < 30 } + [now]
@@ -332,7 +361,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func targetScreen() -> NSScreen? {
         if let id = prefs.fixedDisplayID, let screen = Displays.screen(withID: id) { return screen }
-        return Displays.slideshowScreen() ?? NSScreen.main ?? NSScreen.screens.first
+        // Keep the dot on the slideshow's screen while an animation hides its window for a moment.
+        return Displays.slideshowScreen() ?? (slideshowRunning ? slideshowScreen : nil)
+            ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     private func placeOverlay() {
