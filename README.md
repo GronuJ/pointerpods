@@ -77,6 +77,21 @@ Squeeze quickly for a double press. Two slow squeezes count as two single presse
 slideshow moves forward twice. Every press PointerPods receives is written to
 `~/Library/Logs/PointerPods.log`.
 
+**With the AirPod in your hand** you can't squeeze the stem, so gestures change slides:
+
+- **Double-tap** the AirPod with a finger, or **flick your wrist to the right**: next slide.
+- **Flick your wrist to the left**: previous slide.
+
+A flick is a quick turn of the wrist sideways and back, like turning a page. Rolling the
+wrist, pointing fast, dropping the arm or talking with your hands doesn't count. This works
+during a slideshow even while the dot is hidden. *Swap Flick Directions* in the menu turns
+the flicks around.
+
+The gestures were tuned on labelled recordings (*Record Gestures, Part 1/2* in the menu).
+In those, all 5 double taps and all 10 flicks were found, each the right way. Single taps,
+fast pointing, wrist rolls, dropping the arm, regripping and 15 s of talking triggered
+nothing. Every fast turn is logged with its speed, so misses can be tuned.
+
 ### Why calibrate?
 
 AirPods sit tilted in the ears, so their sensor axes don't line up with your head. Without
@@ -91,6 +106,8 @@ The menu-bar icon has the settings:
 | Calibrate… / Reset Calibration | See above, for the current mode. Reset goes back to the defaults |
 | Point With AirPods | On your head, or one AirPod in your hand |
 | AirPods Press Changes Slides | Squeeze once for next, twice for back, during a slideshow. On by default |
+| In Hand: Double-Tap or Flick… | Gestures change slides in hand mode. On by default. *Swap Flick Directions* turns the flicks around |
+| Record Gestures, Part 1/2 | Guided recordings of your gestures, saved for tuning |
 | Sensitivity | Before calibrating only: how far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
 | Smoothing | Steadier dot vs. less lag |
 | Dot Size / Dot Color | Small/medium/large; red, green or blue |
@@ -120,14 +137,15 @@ open build/PointerPods.app --args --simulate   # the dot moves in a figure eight
 ## Develop
 
 ```bash
-swift test     # mapping, smoothing and display-choice tests, no hardware needed
+swift test     # mapping, smoothing, calibration and gesture tests (replays recordings), no hardware needed
 ```
 
 - `Sources/PointerCore`: pure logic. It takes the head rotation as a rotation vector in the
   buds' frame (`Quat.relative(to:)`), splits it into learned right/up directions
   (`PointerAxes`), models a hand-held AirPod as a laser beam with a corner-calibrated
   perspective mapping (`BeamCalibration`), runs the guided calibration (`CalibrationSession`), maps to a screen point
-  (`PointerMapper`), smooths with a One Euro filter, and picks the slideshow display.
+  (`PointerMapper`), smooths with a One Euro filter, picks the slideshow display, and
+  recognises double taps and flicks (`GestureDetector`).
 - `Sources/PointerPods`: the app. It covers AirPods motion, the overlay window, Carbon
   hotkeys and the menu.
 - `Resources/Info.plist`: includes `NSMotionUsageDescription`. Without it, macOS kills any

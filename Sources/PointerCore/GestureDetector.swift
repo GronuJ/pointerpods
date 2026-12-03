@@ -1,115 +1,151 @@
 import Foundation
 
-/// Recognises taps and wrist flicks on an AirPod held in the hand, from its motion alone.
+/// Recognises double taps and wrist flicks on an AirPod held in the hand, from its motion alone.
 ///
-/// Tuned on a recording of AirPods Pro at 50 Hz (see Tests/…/Fixtures/hand-gestures.csv):
-/// - A **tap** is a lone, sharp acceleration spike: one sample of 1–3.5 g between quiet ones,
-///   with at most a one-sample rotation blip. Pointing never looks like that; its peaks
-///   (up to about 2 g) build up over several samples.
-/// - A **flick** is a fast wrist snap: rotation above 15 rad/s for several samples in a row
-///   (taps and pointing stay below that, or reach it for one sample only).
+/// Tuned on labelled recordings of AirPods Pro at 50 Hz (Tests/…/Fixtures/hand-gestures-part*.csv):
+/// part 1 has double taps and flicks to each side, part 2 has movements that must not trigger
+/// anything (single taps, fast pointing, wrist rolls, dropping the arm, regripping, talking).
+///
+/// - A **double tap** is two acceleration bumps 0.1–0.6 s apart with the AirPod hardly turning.
+///   One of the two is usually a sharp spike of 1–2.5 g; the other is often much softer (0.3–0.6 g)
+///   and can build up over a few samples. So only the stronger one has to be a sharp spike, and
+///   the motion has to go quiet between the two.
+/// - A **flick** is a fast turn around the vertical: three samples in a row turning faster than
+///   8 rad/s, of which more than 5.5 rad/s is around the vertical, always the same way. Rolling the
+///   wrist turns just as fast, but mostly around the forearm, so it doesn't count.
+///   Turning right (clockwise from above) is a right flick.
 public struct GestureDetector: Sendable {
+    public enum Direction: Equatable, Sendable {
+        case left, right
+    }
+
     public enum Gesture: Equatable, Sendable {
-        /// A single tap. Nothing happens yet, but the dot can hold still for a moment.
-        case tap
         /// Two taps in quick succession.
         case doubleTap
-        /// A quick wrist flick.
-        case flick
+        /// A quick wrist flick to one side.
+        case flick(Direction)
     }
 
     public struct Parameters: Equatable, Codable, Sendable {
-        /// Tap: the spike must reach this (g)…
-        public var tapMinimum = 0.9
-        /// …rise from below this fraction of it…
+        /// Tap: a bump in acceleration must reach this (g)…
+        public var bumpMinimum = 0.3
+        /// …and the stronger of the two this, as a sharp spike (g):
+        public var strongTap = 0.9
+        /// up from below this fraction of it, down below this fraction on the next sample.
         public var riseRatio = 0.45
-        /// …and fall below this fraction of it on the next sample.
-        public var fallRatio = 0.75
-        /// Rotation above this counts as "turning fast"; a tap may have one such sample (rad/s).
-        public var tapRotationLimit = 12.0
-        /// The second tap must come this long after the first (s).
-        public var doubleTapMinGap = 0.08
+        public var fallRatio = 0.8
+        /// Between the two bumps, acceleration drops below this fraction of the softer one.
+        public var dipRatio = 0.5
+        /// Around a bump the AirPod turns slower than this (rad/s).
+        public var tapRotationLimit = 5.0
+        /// Time between the two taps (s).
+        public var doubleTapMinGap = 0.1
         public var doubleTapMaxGap = 0.6
-        /// Flick: at least `flickSamples` of the last 5 samples faster than this (rad/s).
-        public var flickRotation = 15.0
+        /// Flick: this many samples in a row…
         public var flickSamples = 3
+        /// …turning faster than this (rad/s)…
+        public var flickRotation = 8.0
+        /// …of which at least this much around the vertical, the same way each time (rad/s).
+        public var flickVertical = 5.5
         /// After a flick, the next one needs the rotation to calm down below this (rad/s)…
-        public var flickRearmRotation = 5.0
-        /// …for this long (s).
-        public var flickRearmTime = 0.15
-        /// No flick this soon after a tap spike: a tap can make the AirPod wobble (s).
-        public var flickBlockAfterTap = 0.5
+        public var flickRearmRotation = 4.0
+        /// …for this many samples, and at least this long after the last flick (s).
+        public var flickRearmSamples = 8
+        public var flickRearmTime = 1.0
+        /// No taps this soon after a flick, and no flicks this soon after a double tap (s).
+        public var tapBlockAfterFlick = 0.6
+        public var flickBlockAfterDoubleTap = 0.5
+        /// No new double tap this soon after one (s).
+        public var doubleTapRefractory = 0.5
 
         public init() {}
     }
 
     public var parameters: Parameters
 
-    private struct Sample { var time: Double; var acceleration: Double; var rotation: Double }
+    private struct Sample { var time: Double; var acceleration: Double; var rotation: Double; var vertical: Double }
+    private struct Bump { var time: Double; var acceleration: Double; var sharp: Bool }
     private var recent: [Sample] = []
-    private var firstTap: Double?
-    private var lastSpike = -Double.infinity
-    /// No taps until then (after a gesture, the hand is still settling).
-    private var tapsBlockedUntil = -Double.infinity
-    private var flicksBlockedUntil = -Double.infinity
-    /// A flick fired and the rotation hasn't calmed down since.
-    private var flickInProgress = false
-    private var calmSince: Double?
+    private var bumps: [Bump] = []
+    private var flickArmed = true
+    private var calmSamples = 0
+    private var lastFlick = -Double.infinity
+    private var lastDoubleTap = -Double.infinity
 
     public init(parameters: Parameters = Parameters()) {
         self.parameters = parameters
     }
 
     /// - Parameters:
-    ///   - acceleration: size of the user acceleration (gravity removed), in g.
-    ///   - rotation: rotation speed, rad/s.
+    ///   - acceleration: user acceleration (gravity removed), in g, in the device frame.
+    ///   - rotationRate: rad/s, in the device frame.
+    ///   - gravity: gravity in the device frame (any length).
     ///   - time: seconds, monotonic.
-    /// - Returns: a gesture, at most one per sample. Taps are reported one sample late,
-    ///   since a spike is only known to be sharp once the next sample is lower.
-    public mutating func feed(acceleration: Double, rotation: Double, time: Double) -> Gesture? {
+    public mutating func feed(acceleration: Vec3, rotationRate: Vec3, gravity: Vec3, time: Double) -> Gesture? {
+        let up = -gravity.normalized
+        return feed(acceleration: acceleration.length, rotation: rotationRate.length,
+                    vertical: rotationRate.dot(up), time: time)
+    }
+
+    /// - Parameters:
+    ///   - acceleration: size of the user acceleration, in g.
+    ///   - rotation: rotation speed, rad/s.
+    ///   - vertical: rotation speed around the upward vertical, rad/s (positive = turning left).
+    ///   - time: seconds, monotonic.
+    /// - Returns: a gesture, at most one per sample. Double taps are reported one sample late,
+    ///   since a bump is only known to be a peak once the next sample is lower.
+    public mutating func feed(acceleration: Double, rotation: Double, vertical: Double, time: Double) -> Gesture? {
         let p = parameters
-        recent.append(Sample(time: time, acceleration: acceleration, rotation: rotation))
-        if recent.count > 8 { recent.removeFirst(recent.count - 8) }
+        recent.append(Sample(time: time, acceleration: acceleration, rotation: rotation, vertical: vertical))
+        if recent.count > 50 { recent.removeFirst(recent.count - 50) }
 
-        // Re-arm flicks only once the wrist has calmed down, not after a fixed time.
-        if rotation < p.flickRearmRotation {
-            if calmSince == nil { calmSince = time }
-            if let calmSince, time - calmSince >= p.flickRearmTime { flickInProgress = false }
-        } else {
-            calmSince = nil
-        }
-
-        guard recent.count >= 5 else { return nil }
-        let window = recent.suffix(5)
-
-        if !flickInProgress, time >= flicksBlockedUntil,
-           window.filter({ $0.rotation > p.flickRotation }).count >= p.flickSamples {
-            flickInProgress = true
-            calmSince = nil
-            tapsBlockedUntil = time + 0.6
-            firstTap = nil
-            return .flick
-        }
+        // Re-arm flicks only once the wrist has calmed down.
+        calmSamples = rotation < p.flickRearmRotation ? calmSamples + 1 : 0
+        if calmSamples >= p.flickRearmSamples, time - lastFlick >= p.flickRearmTime { flickArmed = true }
 
         let n = recent.count
-        let before = recent[n - 3], spike = recent[n - 2], after = recent[n - 1]
-        let turningFast = window.filter { $0.rotation > p.tapRotationLimit }.count
-        guard spike.acceleration >= p.tapMinimum,
-              before.acceleration < p.riseRatio * spike.acceleration,
-              after.acceleration < p.fallRatio * spike.acceleration,
-              turningFast <= 1,
-              spike.time >= tapsBlockedUntil,
-              spike.time - lastSpike >= 0.08
-        else { return nil }
-        lastSpike = spike.time
-        flicksBlockedUntil = max(flicksBlockedUntil, spike.time + p.flickBlockAfterTap)
-
-        if let firstTap, (p.doubleTapMinGap...p.doubleTapMaxGap).contains(spike.time - firstTap) {
-            self.firstTap = nil
-            tapsBlockedUntil = spike.time + 0.5
-            return .doubleTap
+        if n >= p.flickSamples, flickArmed, time - lastDoubleTap > p.flickBlockAfterDoubleTap {
+            let run = recent.suffix(p.flickSamples)
+            let sameWay = run.allSatisfy { $0.vertical > 0 } || run.allSatisfy { $0.vertical < 0 }
+            if sameWay, run.allSatisfy({ $0.rotation > p.flickRotation && abs($0.vertical) > p.flickVertical }) {
+                flickArmed = false
+                lastFlick = time
+                bumps = []
+                // Turning right is clockwise seen from above: negative around the upward vertical.
+                return .flick(vertical < 0 ? .right : .left)
+            }
         }
-        firstTap = spike.time
-        return .tap
+
+        // Is the sample before this one a bump (a local peak)?
+        guard n >= 7 else { return nil }
+        let before = recent[n - 3], peak = recent[n - 2], after = recent[n - 1]
+        guard peak.acceleration >= p.bumpMinimum,
+              peak.acceleration > before.acceleration,
+              peak.acceleration >= after.acceleration,
+              recent[(n - 7)...].allSatisfy({ $0.rotation < p.tapRotationLimit }),
+              peak.time - lastFlick > p.tapBlockAfterFlick,
+              peak.time - lastDoubleTap > p.doubleTapRefractory
+        else { return nil }
+        let bump = Bump(time: peak.time, acceleration: peak.acceleration,
+                        sharp: before.acceleration < p.riseRatio * peak.acceleration
+                            && after.acceleration < p.fallRatio * peak.acceleration)
+
+        for earlier in bumps.reversed() {
+            let gap = bump.time - earlier.time
+            if gap < p.doubleTapMinGap { continue }
+            if gap > p.doubleTapMaxGap { break }
+            let strong = earlier.acceleration >= bump.acceleration ? earlier : bump
+            let lowest = recent.filter { $0.time > earlier.time && $0.time < bump.time }
+                .map(\.acceleration).min() ?? 0
+            if strong.acceleration >= p.strongTap, strong.sharp,
+               lowest < p.dipRatio * min(earlier.acceleration, bump.acceleration) {
+                lastDoubleTap = bump.time
+                bumps = []
+                return .doubleTap
+            }
+        }
+        bumps.append(bump)
+        bumps.removeAll { bump.time - $0.time > p.doubleTapMaxGap }
+        return nil
     }
 }

@@ -71,6 +71,12 @@ struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "gesturesChangeSlides") }
     }
 
+    /// Flick left for the next slide and right for the previous one, instead of the other way.
+    var swapFlicks: Bool {
+        get { defaults.bool(forKey: "swapFlicks") }
+        nonmutating set { defaults.set(newValue, forKey: "swapFlicks") }
+    }
+
     var controlMode: ControlMode {
         get { defaults.string(forKey: "controlMode").flatMap(ControlMode.init(rawValue:)) ?? .head }
         nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }

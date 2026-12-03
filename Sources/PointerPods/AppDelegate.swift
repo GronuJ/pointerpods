@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
     private var dotFrozenUntil: TimeInterval = 0
     private var recorder: GestureRecorder?
+    /// The fast turn going on right now (peak speed and peak vertical part), for the log.
+    private var fastTurn: (start: TimeInterval, peak: Double, vertical: Double, samples: Int, fired: Bool)?
 
     private static let earDetectionHint =
         "Turn off Automatic Ear Detection: System Settings › Bluetooth › ⓘ next to your AirPods"
@@ -144,20 +146,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleGesture(_ gesture: GestureDetector.Gesture, time: TimeInterval) {
         switch gesture {
-        case .tap:
-            freezeDot(lookBack: 0.1, for: 0.35, now: time)
         case .doubleTap:
             Log.write("double tap -> next slide")
-            freezeDot(lookBack: 0.1, for: 0.4, now: time)
             changeSlide(.next)
-        case .flick:
-            Log.write("flick -> previous slide")
+        case .flick(let side):
+            let next = (side == .right) != prefs.swapFlicks
+            Log.write("flick \(side) -> \(next ? "next" : "previous") slide")
+            // A flick turns the AirPod a lot: keep the dot where it was just before.
             freezeDot(lookBack: 0.3, for: 0.7, now: time)
-            changeSlide(.previous)
+            changeSlide(next ? .next : .previous)
         }
     }
 
-    /// Holds the dot where it was just before a tap or flick, so the gesture doesn't make it jump.
+    /// Logs every fast turn (above 6 rad/s) with its peak speed and vertical part, and whether it
+    /// was a flick, so near misses and false flicks can be tuned later.
+    private func logFastTurns(_ sample: MotionSample, fired: Bool) {
+        let vertical = sample.rotationRateVector.dot(-sample.currentGravity.normalized)
+        if sample.speed > 6 {
+            var turn = fastTurn ?? (sample.time, 0, 0, 0, false)
+            turn.peak = max(turn.peak, sample.speed)
+            if abs(vertical) > abs(turn.vertical) { turn.vertical = vertical }
+            turn.samples += 1
+            turn.fired = turn.fired || fired
+            fastTurn = turn
+        } else if let turn = fastTurn {
+            fastTurn = nil
+            Log.write(String(format: "fast turn: %d samples, peak %.1f rad/s, vertical %.1f -> %@",
+                             turn.samples, turn.peak, turn.vertical, turn.fired ? "flick" : "nothing"))
+        }
+    }
+
+    /// Holds the dot where it was just before a flick, so the gesture doesn't make it jump.
     private func freezeDot(lookBack: TimeInterval, for duration: TimeInterval, now: TimeInterval) {
         guard visible else { return }
         if let before = dotHistory.last(where: { $0.time <= now - lookBack }) {
@@ -220,8 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         arm at the middle and then at the four corners. Your hand calibration is kept separately \
         from your head calibration.
 
-        During a slideshow, double-tap the AirPod for the next slide, and flick your wrist for the \
-        previous one. This works even while the dot is hidden.
+        During a slideshow, double-tap the AirPod or flick your wrist to the right for the next \
+        slide, and flick to the left for the previous one. This works even while the dot is hidden.
         """
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Open Bluetooth Settings")
@@ -324,11 +343,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func handle(_ sample: MotionSample) {
         if let recorder {
             // Only show what was recognised: no slide changes, no frozen dot.
-            let seen = gestures.feed(acceleration: sample.acceleration, rotation: sample.speed, time: sample.time)
+            let seen = gestures.feed(acceleration: sample.accelerationVector, rotationRate: sample.rotationRateVector,
+                                     gravity: sample.currentGravity, time: sample.time)
             recorder.record(sample, detected: seen)
-        } else if gesturesActive, calibration == nil,
-           let gesture = gestures.feed(acceleration: sample.acceleration, rotation: sample.speed, time: sample.time) {
-            handleGesture(gesture, time: sample.time)
+        } else if gesturesActive, calibration == nil {
+            let gesture = gestures.feed(acceleration: sample.accelerationVector, rotationRate: sample.rotationRateVector,
+                                        gravity: sample.currentGravity, time: sample.time)
+            logFastTurns(sample, fired: gesture.map { if case .flick = $0 { true } else { false } } ?? false)
+            if let gesture { handleGesture(gesture, time: sample.time) }
         }
         guard visible else { return }
         if sample.deviceChanged {
@@ -448,13 +470,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.prefs.pressChangesSlides.toggle()
             self?.updateStemPresses()
         })
-        let gestureItem = checkbox("In Hand: Double-Tap = Next, Flick = Back", on: prefs.gesturesChangeSlides) {
-            [weak self] in
+        let flickNext = prefs.swapFlicks ? "Left" : "Right", flickBack = prefs.swapFlicks ? "Right" : "Left"
+        let gestureItem = checkbox("In Hand: Double-Tap or Flick \(flickNext) = Next, Flick \(flickBack) = Back",
+                                   on: prefs.gesturesChangeSlides) { [weak self] in
             self?.prefs.gesturesChangeSlides.toggle()
             self?.updateMotion()
         }
         gestureItem.isEnabled = mode == .hand
         menu.addItem(gestureItem)
+        let swapItem = checkbox("Swap Flick Directions", on: prefs.swapFlicks) { [weak self] in
+            self?.prefs.swapFlicks.toggle()
+        }
+        swapItem.isEnabled = mode == .hand
+        menu.addItem(swapItem)
         for (title, action) in [("Record Gestures, Part 1 (≈2½ min)…", #selector(recordPart1)),
                                 ("Record Gestures, Part 2 (≈2½ min)…", #selector(recordPart2))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
