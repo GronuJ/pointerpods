@@ -71,8 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.updateStemPresses() }
         }
 
-        if CommandLine.arguments.contains("--record-gestures") {
-            startGestureRecording()
+        if let i = CommandLine.arguments.firstIndex(of: "--record-gestures") {
+            let next = CommandLine.arguments.dropFirst(i + 1).first
+            startGestureRecording(part: next == "2" ? 2 : 1)
         } else if CommandLine.arguments.contains("--calibrate") {
             startCalibration()
         } else if simulate || CommandLine.arguments.contains("--show") {
@@ -109,10 +110,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Gesture recording
 
-    @objc private func startGestureRecording() {
+    @objc private func recordPart1() { startGestureRecording(part: 1) }
+    @objc private func recordPart2() { startGestureRecording(part: 2) }
+
+    private func startGestureRecording(part: Int) {
         guard recorder == nil else { return }
         do {
-            let recorder = try GestureRecorder()
+            let recorder = try GestureRecorder(part: part)
             self.recorder = recorder
             recorder.onShow = { [weak self] in self?.overlay.showMessage($0) }
             recorder.onFinish = { [weak self] url in
@@ -451,11 +455,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         gestureItem.isEnabled = mode == .hand
         menu.addItem(gestureItem)
-        let recordItem = NSMenuItem(title: "Record Gestures (≈3 min)…", action: #selector(startGestureRecording),
-                                    keyEquivalent: "")
-        recordItem.target = self
-        recordItem.isEnabled = recorder == nil
-        menu.addItem(recordItem)
+        for (title, action) in [("Record Gestures, Part 1 (≈2½ min)…", #selector(recordPart1)),
+                                ("Record Gestures, Part 2 (≈2½ min)…", #selector(recordPart2))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = recorder == nil
+            menu.addItem(item)
+        }
         menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
             self?.prefs.invertHorizontal.toggle()
         })
