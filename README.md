@@ -43,7 +43,7 @@ doesn't need Screen Recording.
 
 AirPods sit tilted in the ears, so their sensor axes don't line up with your head. Without
 calibration, a head turn shows up as a diagonal. Until you calibrate, PointerPods uses gravity
-for left/right, which is always correct, and a rough guess for up/down. Calibration learns
+for left/right, which handles the tilt, and a rough guess for up/down. Calibration learns
 both directions exactly.
 
 The menu-bar icon has the settings:
