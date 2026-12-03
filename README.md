@@ -1,0 +1,78 @@
+# PointerPods
+
+Use your AirPods as a laser pointer in PowerPoint on macOS: turn and tilt your head, and a
+red dot moves over your slides.
+
+PointerPods is a small menu-bar app. It reads head tracking through Apple's own
+`CMHeadphoneMotionManager` and draws the dot in a transparent, click-through window above
+everything, including the PowerPoint slideshow. Inspired by
+[MousePods](https://github.com/starman-tech/mousepods), which does the same on Linux by
+talking to the AirPods' Bluetooth protocol directly. On a Mac that isn't needed.
+
+Works with AirPods that have head tracking: AirPods Pro (all generations), AirPods 3 and 4,
+AirPods Max, and some Beats.
+
+## Build and run
+
+Needs macOS 14 or later and Xcode (or the Command Line Tools).
+
+```bash
+./build.sh              # builds build/PointerPods.app
+./build.sh --install    # also copies it to ~/Applications
+open build/PointerPods.app
+```
+
+The first time you switch the pointer on, macOS asks for **Motion & Fitness** access. Allow it.
+No other permissions are needed. The hotkeys don't need Accessibility access, and the dot
+doesn't need Screen Recording.
+
+## Use
+
+1. Put your AirPods in and start your PowerPoint slideshow.
+2. Look at the middle of the slide and press **⌃⌥P** (Control-Option-P). The dot appears in the
+   middle, and from then on it follows your head.
+3. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you press it.
+4. Press **⌃⌥P** again to hide the dot.
+
+The menu-bar icon has the settings:
+
+| Setting | What it does |
+|---|---|
+| Sensitivity | How far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
+| Smoothing | Steadier dot vs. less lag |
+| Dot Size / Dot Color | Small/medium/large; red, green or blue |
+| Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow. With Presenter View that's the projector. Or pick a screen |
+| Invert Left/Right, Up/Down | If the dot moves the wrong way |
+
+Keynote, PDFs and anything else on screen work too: the dot sits above every app. With
+*Automatic*, it goes to the main screen when no PowerPoint slideshow is running.
+
+## Limits
+
+- **Yaw drifts slowly.** AirPods have no compass, so left/right slowly wanders over minutes.
+  Recenter with ⌃⌥C.
+- **Sharing a single window** in Teams or Zoom won't show the dot, because it isn't part of
+  that window. Share the whole screen instead.
+- **The ad-hoc signature changes with every build**, so macOS may ask for Motion access again
+  after you rebuild.
+
+## Try it without AirPods
+
+```bash
+open build/PointerPods.app --args --simulate   # the dot moves in a figure eight
+```
+
+`--show` switches the pointer on at launch.
+
+## Develop
+
+```bash
+swift test     # mapping, smoothing and display-choice tests, no hardware needed
+```
+
+- `Sources/PointerCore`: pure logic. It maps head angles to a screen point
+  (`PointerMapper`), smooths with a One Euro filter, and picks the slideshow display.
+- `Sources/PointerPods`: the app. It covers AirPods motion, the overlay window, Carbon
+  hotkeys and the menu.
+- `Resources/Info.plist`: includes `NSMotionUsageDescription`. Without it, macOS kills any
+  process that reads headphone motion. That's why this is a signed `.app` and not a script.

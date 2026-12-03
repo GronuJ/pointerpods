@@ -1,0 +1,219 @@
+import AppKit
+import Carbon.HIToolbox
+import PointerCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let prefs = Preferences()
+    private let overlay = OverlayController()
+    private let hotKeys = HotKeys()
+    private let simulate = CommandLine.arguments.contains("--simulate")
+
+    private var source: MotionSource!
+    private var statusItem: NSStatusItem!
+    private var filterX = Smoothing.medium.makeFilter()
+    private var filterY = Smoothing.medium.makeFilter()
+    private var screenCheckTimer: Timer?
+    private var visible = false
+    private var statusText = "Pointer off"
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        source = simulate ? SimulatedMotionSource() : HeadphoneMotionSource()
+        source.onSample = { [weak self] in self?.handle($0) }
+        source.onStatus = { [weak self] in self?.statusText = $0 }
+
+        overlay.size = prefs.dotSize
+        overlay.color = prefs.dotColor
+        resetFilters()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        updateStatusIcon()
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+
+        let controlOption = controlKey | optionKey
+        hotKeys.register(keyCode: kVK_ANSI_P, modifiers: controlOption) { [weak self] in self?.toggle() }
+        hotKeys.register(keyCode: kVK_ANSI_C, modifiers: controlOption) { [weak self] in self?.recenter() }
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.placeOverlay() }
+        }
+
+        if simulate || CommandLine.arguments.contains("--show") { setVisible(true) }
+    }
+
+    // MARK: - Pointer
+
+    @objc private func toggle() {
+        setVisible(!visible)
+    }
+
+    @objc private func recenter() {
+        source.recenter()
+        resetFilters()
+    }
+
+    private func setVisible(_ show: Bool) {
+        visible = show
+        if show {
+            placeOverlay()
+            resetFilters()
+            source.start()  // the first sample becomes the centre of the screen
+            source.recenter()
+            // The slideshow may start (or move to another screen) after the pointer is switched on.
+            screenCheckTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.placeOverlay() }
+            }
+        } else {
+            screenCheckTimer?.invalidate()
+            screenCheckTimer = nil
+            source.stop()
+            overlay.hide()
+            statusText = "Pointer off"
+        }
+        updateStatusIcon()
+    }
+
+    private func targetScreen() -> NSScreen? {
+        if let id = prefs.fixedDisplayID, let screen = Displays.screen(withID: id) { return screen }
+        return Displays.slideshowScreen() ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private func placeOverlay() {
+        guard visible, let screen = targetScreen() else { return }
+        overlay.show(on: screen)
+    }
+
+    private func handle(_ sample: MotionSample) {
+        guard visible else { return }
+        let target = PointerMapper.point(yaw: sample.yaw, pitch: sample.pitch,
+                                         in: overlay.bounds, settings: prefs.mapping)
+        let x = filterX.filter(target.x, time: sample.time)
+        let y = filterY.filter(target.y, time: sample.time)
+        overlay.move(to: CGPoint(x: x, y: y))
+    }
+
+    private func resetFilters() {
+        filterX = prefs.smoothing.makeFilter()
+        filterY = prefs.smoothing.makeFilter()
+    }
+
+    private func updateStatusIcon() {
+        let name = visible ? "airpodspro.chargingcase.wireless.fill" : "airpodspro"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "PointerPods")
+            ?? NSImage(systemSymbolName: visible ? "circle.fill" : "circle", accessibilityDescription: "PointerPods")
+        image?.isTemplate = true
+        statusItem.button?.image = image
+        statusItem.button?.title = image == nil ? "PP" : ""
+    }
+
+    // MARK: - Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let toggleItem = NSMenuItem(title: visible ? "Hide Pointer" : "Show Pointer",
+                                    action: #selector(toggle), keyEquivalent: "p")
+        toggleItem.keyEquivalentModifierMask = [.control, .option]
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        let recenterItem = NSMenuItem(title: "Recenter", action: #selector(recenter), keyEquivalent: "c")
+        recenterItem.keyEquivalentModifierMask = [.control, .option]
+        recenterItem.target = self
+        recenterItem.isEnabled = visible
+        menu.addItem(recenterItem)
+
+        menu.addItem(.separator())
+        let status = NSMenuItem(title: statusText, action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+        menu.addItem(.separator())
+
+        menu.addItem(submenu("Sensitivity", Sensitivity.allCases, current: prefs.sensitivity, title: \.title) {
+            [weak self] in self?.prefs.sensitivity = $0
+        })
+        menu.addItem(submenu("Smoothing", Smoothing.allCases, current: prefs.smoothing, title: \.title) {
+            [weak self] in
+            self?.prefs.smoothing = $0
+            self?.resetFilters()
+        })
+        menu.addItem(submenu("Dot Size", DotSize.allCases, current: prefs.dotSize, title: \.title) {
+            [weak self] in
+            self?.prefs.dotSize = $0
+            self?.overlay.size = $0
+        })
+        menu.addItem(submenu("Dot Color", DotColor.allCases, current: prefs.dotColor, title: \.title) {
+            [weak self] in
+            self?.prefs.dotColor = $0
+            self?.overlay.color = $0
+        })
+        menu.addItem(displayMenu())
+
+        menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
+            self?.prefs.invertHorizontal.toggle()
+        })
+        menu.addItem(checkbox("Invert Up/Down", on: prefs.invertVertical) { [weak self] in
+            self?.prefs.invertVertical.toggle()
+        })
+
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit PointerPods", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quit)
+    }
+
+    private func displayMenu() -> NSMenuItem {
+        var options: [(title: String, id: UInt32?)] = [("Automatic (PowerPoint slideshow)", nil)]
+        for screen in NSScreen.screens {
+            if let id = Displays.displayID(of: screen) { options.append((screen.localizedName, id)) }
+        }
+        let parent = NSMenuItem(title: "Display", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for option in options {
+            let item = ClosureMenuItem(title: option.title) { [weak self] in
+                self?.prefs.fixedDisplayID = option.id
+                self?.placeOverlay()
+            }
+            item.state = prefs.fixedDisplayID == option.id ? .on : .off
+            sub.addItem(item)
+        }
+        parent.submenu = sub
+        return parent
+    }
+
+    private func submenu<T: Equatable>(_ title: String, _ values: [T], current: T, title label: KeyPath<T, String>,
+                                       select: @escaping (T) -> Void) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for value in values {
+            let item = ClosureMenuItem(title: value[keyPath: label]) { select(value) }
+            item.state = value == current ? .on : .off
+            sub.addItem(item)
+        }
+        parent.submenu = sub
+        return parent
+    }
+
+    private func checkbox(_ title: String, on: Bool, toggle: @escaping () -> Void) -> NSMenuItem {
+        let item = ClosureMenuItem(title: title, action: toggle)
+        item.state = on ? .on : .off
+        return item
+    }
+}
+
+/// A menu item that runs a closure.
+private final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, action handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func run() { handler() }
+}
