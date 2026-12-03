@@ -142,7 +142,7 @@ final class CalibrationSessionTests: XCTestCase {
         XCTAssertEqual(events.count, 5)
         XCTAssertEqual(events.first, .advanced(to: .right, recenter: true))
         XCTAssertEqual(events[1], .advanced(to: .left, recenter: false))
-        guard case let .finished(axes) = events.last else { return XCTFail("did not finish: \(events)") }
+        guard case let .finished(.head(axes)) = events.last else { return XCTFail("did not finish: \(events)") }
         assertEqual(axes.right, Vec3(0, 0, -degrees(15)))
         assertEqual(axes.up, Vec3(degrees(9), 0, 0))
     }
@@ -251,5 +251,130 @@ final class SlideshowDisplayPickerTests: XCTestCase {
     func testSlightlyLargerWindowStillCounts() {
         let window = projector.bounds.insetBy(dx: -1, dy: -1)
         XCTAssertEqual(SlideshowDisplayPicker.pick(displays: [laptop, projector], windowBounds: [window]), 2)
+    }
+}
+
+/// An arm pointing at azimuth `az` and elevation `el` (radians), starting along +y, holding the
+/// AirPod with `grip` (the AirPod's orientation relative to the arm), while the person faces
+/// `facing` (a turn around the vertical).
+private func armPose(az: Double, el: Double, grip: Quat = .identity, twist: Double = 0,
+                     facing: Double = 0) -> Quat {
+    Quat(axis: Vec3(0, 0, 1), angle: facing + az) * Quat(axis: Vec3(1, 0, 0), angle: el)
+        * Quat(axis: Vec3(0, 1, 0), angle: twist) * grip
+}
+
+final class BeamCalibrationTests: XCTestCase {
+    let f = CalibrationSession.targetFraction
+    let halfWidth = degrees(30), halfHeight = degrees(18)
+    let oddGrip = Quat(axis: Vec3(0.3, -0.8, 0.5), angle: degrees(70))
+
+    private func calibrate(grip: Quat, facing: Double = 0) -> BeamCalibration? {
+        let a = halfWidth * f, e = halfHeight * f
+        return BeamCalibration.calibrated(
+            center: armPose(az: 0, el: 0, grip: grip, facing: facing),
+            topLeft: armPose(az: a, el: e, grip: grip, facing: facing),
+            topRight: armPose(az: -a, el: e, grip: grip, facing: facing),
+            bottomRight: armPose(az: -a, el: -e, grip: grip, facing: facing),
+            bottomLeft: armPose(az: a, el: -e, grip: grip, facing: facing),
+            targetFraction: f)
+    }
+
+    func testPointingHalfwayLandsHalfway() throws {
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        let p = beam.position(attitude: armPose(az: -halfWidth / 2, el: halfHeight / 2, grip: oddGrip),
+                              reference: armPose(az: 0, el: 0, grip: oddGrip))
+        XCTAssertEqual(p.x, 0.5, accuracy: 1e-6)
+        XCTAssertEqual(p.y, 0.5, accuracy: 1e-6)
+    }
+
+    func testTwistingBetweenTheFingersDoesNotMoveTheDot() throws {
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        let reference = armPose(az: 0, el: 0, grip: oddGrip)
+        let straight = beam.position(attitude: armPose(az: degrees(-8), el: degrees(5), grip: oddGrip),
+                                     reference: reference)
+        let twisted = beam.position(attitude: armPose(az: degrees(-8), el: degrees(5), grip: oddGrip,
+                                                      twist: degrees(40)),
+                                    reference: reference)
+        XCTAssertEqual(straight.x, twisted.x, accuracy: 1e-9)
+        XCTAssertEqual(straight.y, twisted.y, accuracy: 1e-9)
+    }
+
+    func testSmallWristJitterMovesTheDotOnlyALittle() throws {
+        // 2° of jitter against a 30° arm swing to the edge: about 7% of half the screen.
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        let p = beam.position(attitude: armPose(az: degrees(-2), el: 0, grip: oddGrip),
+                              reference: armPose(az: 0, el: 0, grip: oddGrip))
+        XCTAssertEqual(p.x, 2.0 / 30, accuracy: 1e-6)
+    }
+
+    func testFacingAnotherWayAfterRecenteringStillWorks() throws {
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        // Calibrated facing one way; now the world frame has drifted or the body turned by 50°.
+        let facing = degrees(50)
+        let p = beam.position(attitude: armPose(az: halfWidth * f, el: -halfHeight * f, grip: oddGrip, facing: facing),
+                              reference: armPose(az: 0, el: 0, grip: oddGrip, facing: facing))
+        XCTAssertEqual(p.x, -f, accuracy: 1e-6)
+        XCTAssertEqual(p.y, -f, accuracy: 1e-6)
+    }
+
+    func testEachCornerMapsToItsTargetWhenStandingOffToTheSide() throws {
+        // Off to one side the screen is a trapezoid in angles: the corners differ in reach.
+        let center = armPose(az: 0, el: 0)
+        let tl = armPose(az: degrees(20), el: degrees(14)), tr = armPose(az: degrees(-35), el: degrees(10))
+        let br = armPose(az: degrees(-35), el: degrees(-9)), bl = armPose(az: degrees(20), el: degrees(-13))
+        let beam = try XCTUnwrap(BeamCalibration.calibrated(center: center, topLeft: tl, topRight: tr,
+                                                            bottomRight: br, bottomLeft: bl, targetFraction: f))
+        for (pose, target) in [(tl, (-f, f)), (tr, (f, f)), (br, (f, -f)), (bl, (-f, -f))] {
+            let p = beam.position(attitude: pose, reference: center)
+            XCTAssertEqual(p.x, target.0, accuracy: 1e-6)
+            XCTAssertEqual(p.y, target.1, accuracy: 1e-6)
+        }
+    }
+
+    func testPointingFarOffScreenStaysOnThatSide() throws {
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        let p = beam.position(attitude: armPose(az: degrees(-120), el: degrees(60), grip: oddGrip),
+                              reference: armPose(az: 0, el: 0, grip: oddGrip))
+        XCTAssertGreaterThan(p.x, 0.9)
+        XCTAssertGreaterThan(p.y, 0.9)
+    }
+
+    func testBarelyMovingFails() {
+        let tiny = degrees(1)
+        XCTAssertNil(BeamCalibration.calibrated(
+            center: armPose(az: 0, el: 0), topLeft: armPose(az: tiny, el: tiny),
+            topRight: armPose(az: -tiny, el: tiny), bottomRight: armPose(az: -tiny, el: -tiny),
+            bottomLeft: armPose(az: tiny, el: -tiny), targetFraction: f))
+    }
+
+    func testCodableRoundTrip() throws {
+        let beam = try XCTUnwrap(calibrate(grip: oddGrip))
+        let decoded = try JSONDecoder().decode(BeamCalibration.self, from: JSONEncoder().encode(beam))
+        XCTAssertEqual(decoded, beam)
+    }
+}
+
+final class HandCalibrationSessionTests: XCTestCase {
+    func testCornerRunProducesABeamCalibration() {
+        var session = CalibrationSession(handHeld: true)
+        XCTAssertEqual(session.steps, [.center, .topLeft, .topRight, .bottomRight, .bottomLeft])
+        let f = CalibrationSession.targetFraction
+        let a = degrees(30) * f, e = degrees(18) * f
+        let poses = [(0.0, 0.0), (a, e), (-a, e), (-a, -e), (a, -e)].map { armPose(az: $0.0, el: $0.1) }
+        let center = poses[0]
+        var events: [CalibrationSession.Event] = []
+        var t = 0.0
+        for pose in poses {
+            _ = session.feed(rotation: pose.relative(to: center), attitude: pose, speed: 2, time: t)
+            t += 0.02
+            for _ in 0..<75 {
+                let event = session.feed(rotation: pose.relative(to: center), attitude: pose, speed: 0.02, time: t)
+                if event != .none { events.append(event) }
+                t += 0.02
+            }
+        }
+        guard case let .finished(.hand(beam)) = events.last else { return XCTFail("did not finish: \(events)") }
+        let p = beam.position(attitude: armPose(az: degrees(-15), el: 0), reference: center)
+        XCTAssertEqual(p.x, 0.5, accuracy: 1e-6)
     }
 }

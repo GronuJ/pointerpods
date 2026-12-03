@@ -16,18 +16,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var screenCheckTimer: Timer?
     private var visible = false
     private var statusText = "Pointer off"
-    private var calibratedAxes: PointerAxes?
+    private var headAxes: PointerAxes?
+    private var handBeam: BeamCalibration?
     private let slides = PowerPointSlides()
     private let stemPresses = StemPressListener()
     private var slideshowWatchTimer: Timer?
     private var calibration: CalibrationSession?
+    private var mode = ControlMode.head
+    private var recentDisconnects: [Date] = []
+    private var lastDropoutWarning: Date?
+
+    private static let earDetectionHint =
+        "Turn off Automatic Ear Detection: System Settings › Bluetooth › ⓘ next to your AirPods"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         source = simulate ? SimulatedMotionSource() : HeadphoneMotionSource()
         source.onSample = { [weak self] in self?.handle($0) }
         source.onStatus = { [weak self] in self?.statusText = $0 }
+        source.onConnectionChange = { [weak self] in self?.connectionChanged($0) }
 
-        calibratedAxes = prefs.calibration
+        mode = prefs.controlMode
+        headAxes = prefs.headCalibration
+        handBeam = prefs.handCalibration
         overlay.size = prefs.dotSize
         overlay.color = prefs.dotColor
         resetFilters()
@@ -93,46 +103,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func startCalibration() {
         if !visible { setVisible(true, showTip: false) }
-        let session = CalibrationSession()
+        let session = CalibrationSession(handHeld: mode == .hand)
         calibration = session
         source.recenter()
         overlay.hideDot()
-        showCalibrationStep(session.step)
+        showCalibrationStep(session)
     }
 
     @objc private func resetCalibration() {
-        prefs.calibration = nil
-        calibratedAxes = nil
+        switch mode {
+        case .head: prefs.headCalibration = nil; headAxes = nil
+        case .hand: prefs.handCalibration = nil; handBeam = nil
+        }
         resetFilters()
     }
 
-    private func showCalibrationStep(_ step: CalibrationSession.Step) {
-        let target = step.target
+    private var isCalibrated: Bool { mode == .hand ? handBeam != nil : headAxes != nil }
+
+    // MARK: - Head or hand
+
+    private func setMode(_ newMode: ControlMode) {
+        guard newMode != mode else { return }
+        mode = newMode
+        prefs.controlMode = newMode
+        calibration = nil
+        overlay.hideTarget()
+        source.recenter()
+        resetFilters()
+        Log.write("mode: \(newMode.rawValue)")
+        if newMode == .hand { explainHandMode() }
+    }
+
+    private func explainHandMode() {
+        let alert = NSAlert()
+        alert.messageText = "Point with an AirPod in your hand"
+        alert.informativeText = """
+        1. Turn off Automatic Ear Detection (System Settings › Bluetooth › ⓘ next to your AirPods). \
+        Otherwise the AirPod stops sending motion as soon as it leaves your ear.
+        2. Put the other AirPod in the case, so the Mac follows the one in your hand.
+        3. Press ⌃⌥K to calibrate: hold the AirPod like a laser pointer and point with your whole \
+        arm at the middle and then at the four corners. Your hand calibration is kept separately \
+        from your head calibration.
+
+        A squeeze on the stem still changes slides.
+        """
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Open Bluetooth Settings")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Repeated dropouts while pointing usually mean Automatic Ear Detection is on and the
+    /// AirPod is out of the ear.
+    private func connectionChanged(_ connected: Bool) {
+        guard !connected else { return }
+        let now = Date()
+        recentDisconnects = recentDisconnects.filter { now.timeIntervalSince($0) < 30 } + [now]
+        guard visible, recentDisconnects.count >= 3,
+              lastDropoutWarning.map({ now.timeIntervalSince($0) > 60 }) ?? true
+        else { return }
+        lastDropoutWarning = now
+        Log.write("AirPods keep dropping out: suggesting to turn off ear detection")
+        overlay.showMessage(Self.earDetectionHint, for: 7)
+    }
+
+    private func showCalibrationStep(_ session: CalibrationSession) {
+        let target = session.step.target
         overlay.showTarget(at: PointerMapper.point(x: target.x, y: target.y, in: overlay.bounds))
-        let number = step.rawValue + 1
-        let total = CalibrationSession.Step.allCases.count
-        overlay.showMessage("\(number)/\(total)  \(step.instruction)  ·  ⌃⌥P cancels")
+        overlay.showMessage("\(session.stepNumber)/\(session.steps.count)  "
+            + "\(session.step.instruction(handHeld: session.handHeld))  ·  ⌃⌥P cancels")
     }
 
     private func handleCalibration(_ sample: MotionSample) {
         guard var session = calibration else { return }
-        let event = session.feed(rotation: sample.rotation, speed: sample.speed, time: sample.time)
+        let event = session.feed(rotation: sample.rotation, attitude: sample.attitude,
+                                 speed: sample.speed, time: sample.time)
         calibration = session
         switch event {
         case .none:
             break
-        case let .advanced(step, recenter):
+        case let .advanced(_, recenter):
             if recenter { source.recenter() }
             NSSound(named: "Tink")?.play()
-            showCalibrationStep(step)
-        case let .finished(axes):
+            showCalibrationStep(session)
+        case let .finished(result):
             calibration = nil
-            prefs.calibration = axes
-            calibratedAxes = axes
+            switch result {
+            case let .head(axes): prefs.headCalibration = axes; headAxes = axes
+            case let .hand(beam): prefs.handCalibration = beam; handBeam = beam
+            }
             resetFilters()
             overlay.hideTarget()
             NSSound(named: "Glass")?.play()
-            overlay.showMessage("Calibrated ✓  Look at the middle and press ⌃⌥C to recenter any time", for: 4)
+            let aim = mode == .hand ? "Point at the middle" : "Look at the middle"
+            overlay.showMessage("Calibrated ✓  \(aim) and press ⌃⌥C to recenter any time", for: 4)
         case let .failed(message):
             calibration = nil
             overlay.hideTarget()
@@ -148,8 +215,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             resetFilters()
             source.start()  // the first sample becomes the centre of the screen
             source.recenter()
-            if showTip && calibratedAxes == nil {
-                overlay.showMessage("Tip: press ⌃⌥K to calibrate for your head", for: 4)
+            if showTip && !isCalibrated {
+                let what = mode == .hand ? "the AirPod in your hand" : "your head"
+                overlay.showMessage("Tip: press ⌃⌥K to calibrate for \(what)", for: 4)
             }
             // The slideshow may start (or move to another screen) after the pointer is switched on.
             screenCheckTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -178,13 +246,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ sample: MotionSample) {
         guard visible else { return }
+        if sample.deviceChanged {
+            resetFilters()
+            if calibration != nil {
+                // The centre of this calibration belonged to the other AirPod: start over.
+                overlay.showMessage("The AirPod changed, so calibration starts again", for: 3)
+                startCalibration()
+                return
+            }
+        }
         if calibration != nil {
             handleCalibration(sample)
             return
         }
-        let axes = calibratedAxes ?? .defaults(gravity: sample.gravity, sensitivity: prefs.sensitivity)
-        let target = PointerMapper.point(rotation: sample.rotation, axes: axes,
+        let target: CGPoint
+        if mode == .hand, let handBeam {
+            let p = handBeam.position(attitude: sample.attitude, reference: sample.referenceAttitude)
+            target = PointerMapper.point(x: p.x, y: p.y, in: overlay.bounds, settings: prefs.mapping)
+        } else {
+            let axes = (mode == .head ? headAxes : nil)
+                ?? .defaults(gravity: sample.gravity, sensitivity: prefs.sensitivity)
+            target = PointerMapper.point(rotation: sample.rotation, axes: axes,
                                          in: overlay.bounds, settings: prefs.mapping)
+        }
         let x = filterX.filter(target.x, time: sample.time)
         let y = filterY.filter(target.y, time: sample.time)
         overlay.move(to: CGPoint(x: x, y: y))
@@ -229,22 +313,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let resetItem = NSMenuItem(title: "Reset Calibration", action: #selector(resetCalibration), keyEquivalent: "")
         resetItem.target = self
-        resetItem.isEnabled = calibratedAxes != nil
+        resetItem.isEnabled = isCalibrated
         menu.addItem(resetItem)
 
         menu.addItem(.separator())
-        for line in [statusText, calibratedAxes == nil ? "Not calibrated (using defaults)" : "Calibrated"] {
+        menu.addItem(submenu("Point With AirPods", ControlMode.allCases, current: mode, title: \.title) {
+            [weak self] in self?.setMode($0)
+        })
+
+        menu.addItem(.separator())
+        let calibrated = isCalibrated ? "Calibrated" : "Not calibrated (using defaults)"
+        let where_ = mode == .hand ? "in hand" : "on head"
+        for line in [statusText, "\(calibrated), \(where_)"] {
             let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.addItem(item)
         }
         menu.addItem(.separator())
 
-        let sensitivity = submenu(calibratedAxes == nil ? "Sensitivity" : "Sensitivity (set by calibration)",
+        let sensitivity = submenu(isCalibrated ? "Sensitivity (set by calibration)" : "Sensitivity",
                                   Sensitivity.allCases, current: prefs.sensitivity, title: \.title) {
             [weak self] in self?.prefs.sensitivity = $0
         }
-        sensitivity.isEnabled = calibratedAxes == nil
+        sensitivity.isEnabled = !isCalibrated
         menu.addItem(sensitivity)
         menu.addItem(submenu("Smoothing", Smoothing.allCases, current: prefs.smoothing, title: \.title) {
             [weak self] in

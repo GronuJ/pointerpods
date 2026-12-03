@@ -8,16 +8,24 @@ struct MotionSample {
     var rotation: Vec3
     /// Gravity in the AirPods' frame at the recentred pose, used for the default axes.
     var gravity: Vec3
-    /// How fast the head is turning, rad/s.
+    /// How fast the AirPod is turning, rad/s.
     var speed: Double
+    /// The CoreMotion attitude now and at the recentred pose (device to world, z up).
+    var attitude: Quat
+    var referenceAttitude: Quat
     /// Seconds, monotonic.
     var time: TimeInterval
+    /// The centre was reset because a different AirPod took over or the connection came back,
+    /// so the pointer jumped back to the middle.
+    var deviceChanged = false
 }
 
 @MainActor
 protocol MotionSource: AnyObject {
     var onSample: ((MotionSample) -> Void)? { get set }
     var onStatus: ((String) -> Void)? { get set }
+    /// Called with false when the AirPods stop sending motion, true when they start again.
+    var onConnectionChange: ((Bool) -> Void)? { get set }
     func start()
     func stop()
     /// The next sample becomes the new centre.
@@ -30,11 +38,16 @@ protocol MotionSource: AnyObject {
 final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionManagerDelegate {
     var onSample: ((MotionSample) -> Void)?
     var onStatus: ((String) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
 
     private let manager = CMHeadphoneMotionManager()
     private var reference: Quat?
     private var referenceGravity = Vec3(0, 0, -1)
     private var running = false
+    /// Which AirPod sends the motion. macOS can switch between left and right.
+    private var sensorLocation: CMDeviceMotion.SensorLocation?
+    /// The next centre is set because of a device change, not because the user asked.
+    private var deviceChangePending = false
 
     func start() {
         guard !running else { return }
@@ -76,30 +89,66 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
             return
         }
         guard let motion else { return }
+        // A different AirPod has its own orientation: start again from the middle.
+        if let sensorLocation, motion.sensorLocation != sensorLocation {
+            Log.write("motion now comes from the \(Self.name(of: motion.sensorLocation)) AirPod: recentering")
+            reference = nil
+            deviceChangePending = true
+        }
+        sensorLocation = motion.sensorLocation
+
         let a = motion.attitude.quaternion
         let q = Quat(x: a.x, y: a.y, z: a.z, w: a.w)
+        var deviceChanged = false
         if reference == nil {
             reference = q
             referenceGravity = Vec3(motion.gravity.x, motion.gravity.y, motion.gravity.z)
-            onStatus?("Tracking your AirPods")
+            deviceChanged = deviceChangePending
+            deviceChangePending = false
+            onStatus?("Tracking the \(Self.name(of: motion.sensorLocation)) AirPod")
         }
         guard let reference else { return }
         let rate = motion.rotationRate
         onSample?(MotionSample(rotation: q.relative(to: reference),
                                gravity: referenceGravity,
                                speed: Vec3(rate.x, rate.y, rate.z).length,
-                               time: motion.timestamp))
+                               attitude: q,
+                               referenceAttitude: reference,
+                               time: motion.timestamp,
+                               deviceChanged: deviceChanged))
+    }
+
+    private static func name(of location: CMDeviceMotion.SensorLocation) -> String {
+        switch location {
+        case .headphoneLeft: "left"
+        case .headphoneRight: "right"
+        default: "connected"
+        }
     }
 
     nonisolated func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.onStatus?("AirPods connected") }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Log.write("AirPods motion connected")
+                // After a dropout the AirPod may be held differently: start again from the middle.
+                if self.reference != nil {
+                    self.reference = nil
+                    self.deviceChangePending = true
+                }
+                self.onStatus?("AirPods connected")
+                self.onConnectionChange?(true)
+            }
         }
     }
 
     nonisolated func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) {
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.onStatus?("AirPods disconnected") }
+            MainActor.assumeIsolated {
+                Log.write("AirPods motion disconnected")
+                self?.onStatus?("AirPods disconnected")
+                self?.onConnectionChange?(false)
+            }
         }
     }
 }
@@ -109,6 +158,7 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
 final class SimulatedMotionSource: MotionSource {
     var onSample: ((MotionSample) -> Void)?
     var onStatus: ((String) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
 
     private var timer: Timer?
     private var offset = Vec3.zero
@@ -141,6 +191,8 @@ final class SimulatedMotionSource: MotionSource {
         let speed = lastTime.map { (rotation - last).length / max(t - $0, 1e-3) } ?? 0
         last = rotation
         lastTime = t
-        onSample?(MotionSample(rotation: rotation - offset, gravity: Vec3(0, 0, -1), speed: speed, time: t))
+        onSample?(MotionSample(rotation: rotation - offset, gravity: Vec3(0, 0, -1), speed: speed,
+                               attitude: Quat(rotationVector: rotation),
+                               referenceAttitude: Quat(rotationVector: offset), time: t))
     }
 }

@@ -42,6 +42,24 @@ public struct Quat: Equatable, Sendable {
         self.init(x: a.x, y: a.y, z: a.z, w: cos(angle / 2))
     }
 
+    /// The rotation given as axis × angle (the inverse of `rotationVector`).
+    public init(rotationVector r: Vec3) {
+        let angle = r.length
+        self = angle < 1e-12 ? .identity : Quat(axis: r, angle: angle)
+    }
+
+    /// The mean of nearby attitudes (signs aligned, then normalised).
+    public static func average(_ qs: [Quat]) -> Quat {
+        guard let first = qs.first else { return .identity }
+        var sx = 0.0, sy = 0.0, sz = 0.0, sw = 0.0
+        for q in qs {
+            let s: Double = q.x * first.x + q.y * first.y + q.z * first.z + q.w * first.w < 0 ? -1 : 1
+            sx += s * q.x; sy += s * q.y; sz += s * q.z; sw += s * q.w
+        }
+        let n = (sx * sx + sy * sy + sz * sz + sw * sw).squareRoot()
+        return n > 0 ? Quat(x: sx / n, y: sy / n, z: sz / n, w: sw / n) : first
+    }
+
     public var vector: Vec3 { Vec3(x, y, z) }
     public var conjugate: Quat { Quat(x: -x, y: -y, z: -z, w: w) }
 

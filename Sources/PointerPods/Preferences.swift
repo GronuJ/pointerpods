@@ -1,6 +1,21 @@
 import Foundation
 import PointerCore
 
+/// Where the AirPod is while pointing.
+enum ControlMode: String, CaseIterable {
+    /// Both AirPods in the ears: point with your head.
+    case head
+    /// One AirPod held in the hand like a laser pointer, the other in the case.
+    case hand
+
+    var title: String {
+        switch self {
+        case .head: "On Your Head"
+        case .hand: "In Your Hand"
+        }
+    }
+}
+
 /// Settings remembered between launches.
 struct Preferences {
     private let defaults = UserDefaults.standard
@@ -50,13 +65,30 @@ struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "pressChangesSlides") }
     }
 
-    /// Saved calibration, or nil to use the default axes.
-    var calibration: PointerAxes? {
-        get { defaults.data(forKey: "calibration").flatMap { try? JSONDecoder().decode(PointerAxes.self, from: $0) } }
-        nonmutating set {
-            if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "calibration") }
-            else { defaults.removeObject(forKey: "calibration") }
-        }
+    var controlMode: ControlMode {
+        get { defaults.string(forKey: "controlMode").flatMap(ControlMode.init(rawValue:)) ?? .head }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }
+    }
+
+    /// Saved head calibration, or nil to use the default axes.
+    var headCalibration: PointerAxes? {
+        get { load("calibration") }
+        nonmutating set { save(newValue, "calibration") }
+    }
+
+    /// Saved hand calibration (laser-pointer model), or nil if not calibrated yet.
+    var handCalibration: BeamCalibration? {
+        get { load("calibration.hand.corners") }
+        nonmutating set { save(newValue, "calibration.hand.corners") }
+    }
+
+    private func load<T: Decodable>(_ key: String) -> T? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private func save<T: Encodable>(_ value: T?, _ key: String) {
+        if let value, let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+        else { defaults.removeObject(forKey: key) }
     }
 
     var mapping: MappingSettings {
