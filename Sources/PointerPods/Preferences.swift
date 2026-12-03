@@ -65,6 +65,12 @@ struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "pressChangesSlides") }
     }
 
+    /// In hand mode, double-tapping the AirPod or flicking the wrist changes slides. On unless switched off.
+    var gesturesChangeSlides: Bool {
+        get { defaults.object(forKey: "gesturesChangeSlides") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "gesturesChangeSlides") }
+    }
+
     var controlMode: ControlMode {
         get { defaults.string(forKey: "controlMode").flatMap(ControlMode.init(rawValue:)) ?? .head }
         nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }

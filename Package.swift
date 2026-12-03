@@ -9,6 +9,6 @@ let package = Package(
         .target(name: "PointerCore"),
         // The menu-bar app: AirPods motion, overlay dot, hotkeys, menu.
         .executableTarget(name: "PointerPods", dependencies: ["PointerCore"]),
-        .testTarget(name: "PointerCoreTests", dependencies: ["PointerCore"]),
+        .testTarget(name: "PointerCoreTests", dependencies: ["PointerCore"], resources: [.copy("Fixtures")]),
     ]
 )

@@ -10,6 +10,8 @@ struct MotionSample {
     var gravity: Vec3
     /// How fast the AirPod is turning, rad/s.
     var speed: Double
+    /// Size of the acceleration without gravity, in g (taps show up here).
+    var acceleration: Double = 0
     /// The CoreMotion attitude now and at the recentred pose (device to world, z up).
     var attitude: Quat
     var referenceAttitude: Quat
@@ -109,9 +111,11 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         }
         guard let reference else { return }
         let rate = motion.rotationRate
+        let acc = motion.userAcceleration
         onSample?(MotionSample(rotation: q.relative(to: reference),
                                gravity: referenceGravity,
                                speed: Vec3(rate.x, rate.y, rate.z).length,
+                               acceleration: Vec3(acc.x, acc.y, acc.z).length,
                                attitude: q,
                                referenceAttitude: reference,
                                time: motion.timestamp,

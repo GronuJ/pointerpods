@@ -25,6 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var mode = ControlMode.head
     private var recentDisconnects: [Date] = []
     private var lastDropoutWarning: Date?
+    private var gestures = GestureDetector()
+    private var slideshowRunning = false
+    /// Recent dot positions, so a gesture can put the dot back where it was before the hand moved.
+    private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
+    private var dotFrozenUntil: TimeInterval = 0
 
     private static let earDetectionHint =
         "Turn off Automatic Ear Detection: System Settings › Bluetooth › ⓘ next to your AirPods"
@@ -89,7 +94,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Listens for AirPods presses only while a PowerPoint slideshow is on screen, so a press
     /// plays and pauses music the rest of the time.
     private func updateStemPresses() {
-        stemPresses.setActive(prefs.pressChangesSlides && Displays.slideshowScreen() != nil)
+        slideshowRunning = Displays.slideshowScreen() != nil
+        stemPresses.setActive(prefs.pressChangesSlides && slideshowRunning)
+        updateMotion()
+    }
+
+    /// Hand gestures (double tap, flick) work during a slideshow even while the dot is hidden.
+    private var gesturesActive: Bool {
+        mode == .hand && prefs.gesturesChangeSlides && slideshowRunning
+    }
+
+    /// Motion runs while the dot is shown, or while hand gestures are listened for.
+    private func updateMotion() {
+        if visible || gesturesActive { source.start() } else { source.stop() }
+    }
+
+    private func handleGesture(_ gesture: GestureDetector.Gesture, time: TimeInterval) {
+        switch gesture {
+        case .tap:
+            freezeDot(lookBack: 0.1, for: 0.35, now: time)
+        case .doubleTap:
+            Log.write("double tap -> next slide")
+            freezeDot(lookBack: 0.1, for: 0.4, now: time)
+            changeSlide(.next)
+        case .flick:
+            Log.write("flick -> previous slide")
+            freezeDot(lookBack: 0.3, for: 0.7, now: time)
+            changeSlide(.previous)
+        }
+    }
+
+    /// Holds the dot where it was just before a tap or flick, so the gesture doesn't make it jump.
+    private func freezeDot(lookBack: TimeInterval, for duration: TimeInterval, now: TimeInterval) {
+        guard visible else { return }
+        if let before = dotHistory.last(where: { $0.time <= now - lookBack }) {
+            overlay.move(to: before.point)
+        }
+        dotFrozenUntil = now + duration
     }
 
     private func changeSlide(_ direction: PowerPointSlides.Direction) {
@@ -131,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         source.recenter()
         resetFilters()
         Log.write("mode: \(newMode.rawValue)")
+        updateMotion()
         if newMode == .hand { explainHandMode() }
     }
 
@@ -145,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         arm at the middle and then at the four corners. Your hand calibration is kept separately \
         from your head calibration.
 
-        A squeeze on the stem still changes slides.
+        During a slideshow, double-tap the AirPod for the next slide, and flick your wrist for the \
+        previous one. This works even while the dot is hidden.
         """
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Open Bluetooth Settings")
@@ -227,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenCheckTimer?.invalidate()
             screenCheckTimer = nil
             calibration = nil
-            source.stop()
+            updateMotion()
             overlay.hide()
             statusText = "Pointer off"
         }
@@ -245,6 +288,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handle(_ sample: MotionSample) {
+        if gesturesActive, calibration == nil,
+           let gesture = gestures.feed(acceleration: sample.acceleration, rotation: sample.speed, time: sample.time) {
+            handleGesture(gesture, time: sample.time)
+        }
         guard visible else { return }
         if sample.deviceChanged {
             resetFilters()
@@ -271,7 +318,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let x = filterX.filter(target.x, time: sample.time)
         let y = filterY.filter(target.y, time: sample.time)
-        overlay.move(to: CGPoint(x: x, y: y))
+        let point = CGPoint(x: x, y: y)
+        dotHistory.append((sample.time, point))
+        dotHistory.removeAll { sample.time - $0.time > 0.5 }
+        guard sample.time >= dotFrozenUntil else { return }
+        overlay.move(to: point)
     }
 
     private func resetFilters() {
@@ -359,6 +410,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.prefs.pressChangesSlides.toggle()
             self?.updateStemPresses()
         })
+        let gestureItem = checkbox("In Hand: Double-Tap = Next, Flick = Back", on: prefs.gesturesChangeSlides) {
+            [weak self] in
+            self?.prefs.gesturesChangeSlides.toggle()
+            self?.updateMotion()
+        }
+        gestureItem.isEnabled = mode == .hand
+        menu.addItem(gestureItem)
         menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
             self?.prefs.invertHorizontal.toggle()
         })
