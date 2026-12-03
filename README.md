@@ -23,8 +23,9 @@ open build/PointerPods.app
 ```
 
 The first time you switch the pointer on, macOS asks for **Motion & Fitness** access. Allow it.
-No other permissions are needed. The hotkeys don't need Accessibility access, and the dot
-doesn't need Screen Recording.
+The first time you squeeze an AirPods stem during a slideshow, macOS asks whether PointerPods
+may control PowerPoint. Allow that too. Nothing else is needed: the hotkeys don't need
+Accessibility access, and the dot doesn't need Screen Recording.
 
 ## Use
 
@@ -39,6 +40,18 @@ doesn't need Screen Recording.
 4. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you press it.
 5. Press **⌃⌥P** again to hide the dot.
 
+### Change slides with your AirPods
+
+While a PowerPoint slideshow is running, **squeeze an AirPods stem once for the next slide,
+twice for the previous one**. The first time, macOS asks whether PointerPods may control
+PowerPoint. Click OK. When no slideshow is running, a squeeze plays and pauses music as
+usual: PointerPods only listens for presses while a slideshow is on screen. You can switch
+this off in the menu (*AirPods Press Changes Slides*).
+
+Squeeze quickly for a double press. Two slow squeezes count as two single presses, so the
+slideshow moves forward twice. Every press PointerPods receives is written to
+`~/Library/Logs/PointerPods.log`.
+
 ### Why calibrate?
 
 AirPods sit tilted in the ears, so their sensor axes don't line up with your head. Without
@@ -51,6 +64,7 @@ The menu-bar icon has the settings:
 | Setting | What it does |
 |---|---|
 | Calibrate… / Reset Calibration | See above. Reset goes back to the defaults |
+| AirPods Press Changes Slides | Squeeze once for next, twice for back, during a slideshow. On by default |
 | Sensitivity | Before calibrating only: how far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
 | Smoothing | Steadier dot vs. less lag |
 | Dot Size / Dot Color | Small/medium/large; red, green or blue |

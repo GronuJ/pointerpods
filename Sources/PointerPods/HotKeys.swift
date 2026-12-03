@@ -23,7 +23,7 @@ final class HotKeys {
         if status == noErr, let ref {
             refs.append(ref)
         } else {
-            NSLog("PointerPods: could not register hotkey \(keyCode) (status \(status))")
+            Log.write("could not register hotkey \(keyCode) (status \(status))")
         }
     }
 

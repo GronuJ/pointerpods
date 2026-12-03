@@ -44,6 +44,12 @@ struct Preferences {
         }
     }
 
+    /// AirPods stem presses change slides while a slideshow runs. On unless switched off.
+    var pressChangesSlides: Bool {
+        get { defaults.object(forKey: "pressChangesSlides") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "pressChangesSlides") }
+    }
+
     /// Saved calibration, or nil to use the default axes.
     var calibration: PointerAxes? {
         get { defaults.data(forKey: "calibration").flatMap { try? JSONDecoder().decode(PointerAxes.self, from: $0) } }

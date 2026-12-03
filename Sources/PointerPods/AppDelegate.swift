@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var visible = false
     private var statusText = "Pointer off"
     private var calibratedAxes: PointerAxes?
+    private let slides = PowerPointSlides()
+    private let stemPresses = StemPressListener()
+    private var slideshowWatchTimer: Timer?
     private var calibration: CalibrationSession?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -45,6 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.placeOverlay() }
         }
 
+        stemPresses.onNext = { [weak self] in self?.changeSlide(.next) }
+        stemPresses.onPrevious = { [weak self] in self?.changeSlide(.previous) }
+        updateStemPresses()
+        slideshowWatchTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStemPresses() }
+        }
+
         if CommandLine.arguments.contains("--calibrate") {
             startCalibration()
         } else if simulate || CommandLine.arguments.contains("--show") {
@@ -62,6 +72,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard calibration == nil else { return }
         source.recenter()
         resetFilters()
+    }
+
+    // MARK: - Slides
+
+    /// Listens for AirPods presses only while a PowerPoint slideshow is on screen, so a press
+    /// plays and pauses music the rest of the time.
+    private func updateStemPresses() {
+        stemPresses.setActive(prefs.pressChangesSlides && Displays.slideshowScreen() != nil)
+    }
+
+    private func changeSlide(_ direction: PowerPointSlides.Direction) {
+        guard let error = slides.go(direction) else { return }
+        statusText = error
+        if visible { overlay.showMessage(error, for: 5) }
+        Log.write(error)
     }
 
     // MARK: - Calibration
@@ -238,6 +263,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
         menu.addItem(displayMenu())
 
+        menu.addItem(checkbox("AirPods Press Changes Slides (1× next, 2× back)",
+                              on: prefs.pressChangesSlides) { [weak self] in
+            self?.prefs.pressChangesSlides.toggle()
+            self?.updateStemPresses()
+        })
         menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
             self?.prefs.invertHorizontal.toggle()
         })
