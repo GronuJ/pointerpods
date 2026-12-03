@@ -29,16 +29,29 @@ doesn't need Screen Recording.
 ## Use
 
 1. Put your AirPods in and start your PowerPoint slideshow.
-2. Look at the middle of the slide and press **⌃⌥P** (Control-Option-P). The dot appears in the
+2. **Once:** press **⌃⌥K** (Control-Option-K) to calibrate. Rings appear in the middle and near
+   the right, left, top and bottom edges. Look at each and hold still until it ticks.
+   PointerPods then knows how your AirPods sit in your ears and how far you turn your head
+   for this screen. The calibration is saved. Calibrate again if you present on a very
+   different screen size or distance.
+3. Look at the middle of the slide and press **⌃⌥P** (Control-Option-P). The dot appears in the
    middle, and from then on it follows your head.
-3. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you press it.
-4. Press **⌃⌥P** again to hide the dot.
+4. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you press it.
+5. Press **⌃⌥P** again to hide the dot.
+
+### Why calibrate?
+
+AirPods sit tilted in the ears, so their sensor axes don't line up with your head. Without
+calibration, a head turn shows up as a diagonal. Until you calibrate, PointerPods uses gravity
+for left/right, which is always correct, and a rough guess for up/down. Calibration learns
+both directions exactly.
 
 The menu-bar icon has the settings:
 
 | Setting | What it does |
 |---|---|
-| Sensitivity | How far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
+| Calibrate… / Reset Calibration | See above. Reset goes back to the defaults |
+| Sensitivity | Before calibrating only: how far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
 | Smoothing | Steadier dot vs. less lag |
 | Dot Size / Dot Color | Small/medium/large; red, green or blue |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow. With Presenter View that's the projector. Or pick a screen |
@@ -62,7 +75,7 @@ Keynote, PDFs and anything else on screen work too: the dot sits above every app
 open build/PointerPods.app --args --simulate   # the dot moves in a figure eight
 ```
 
-`--show` switches the pointer on at launch.
+`--show` switches the pointer on at launch, and `--calibrate` starts a calibration.
 
 ## Develop
 
@@ -70,7 +83,9 @@ open build/PointerPods.app --args --simulate   # the dot moves in a figure eight
 swift test     # mapping, smoothing and display-choice tests, no hardware needed
 ```
 
-- `Sources/PointerCore`: pure logic. It maps head angles to a screen point
+- `Sources/PointerCore`: pure logic. It takes the head rotation as a rotation vector in the
+  buds' frame (`Quat.relative(to:)`), splits it into learned right/up directions
+  (`PointerAxes`), runs the guided calibration (`CalibrationSession`), maps to a screen point
   (`PointerMapper`), smooths with a One Euro filter, and picks the slideshow display.
 - `Sources/PointerPods`: the app. It covers AirPods motion, the overlay window, Carbon
   hotkeys and the menu.
