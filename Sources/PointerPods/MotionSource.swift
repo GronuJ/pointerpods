@@ -1,12 +1,15 @@
 import CoreMotion
 import Foundation
+import PointerCore
 
-/// Head orientation relative to the recentred pose.
+/// Head rotation relative to the recentred pose.
 struct MotionSample {
-    /// Radians, positive = turned left.
-    var yaw: Double
-    /// Radians, positive = tilted up.
-    var pitch: Double
+    /// Rotation vector in the AirPods' frame at the recentred pose (see `Quat.relative(to:)`).
+    var rotation: Vec3
+    /// Gravity in the AirPods' frame at the recentred pose, used for the default axes.
+    var gravity: Vec3
+    /// How fast the head is turning, rad/s.
+    var speed: Double
     /// Seconds, monotonic.
     var time: TimeInterval
 }
@@ -29,7 +32,8 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
     var onStatus: ((String) -> Void)?
 
     private let manager = CMHeadphoneMotionManager()
-    private var reference: CMAttitude?
+    private var reference: Quat?
+    private var referenceGravity = Vec3(0, 0, -1)
     private var running = false
 
     func start() {
@@ -71,14 +75,20 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
             onStatus?("AirPods error: \(error.localizedDescription)")
             return
         }
-        guard let motion, let attitude = motion.attitude.copy() as? CMAttitude else { return }
+        guard let motion else { return }
+        let a = motion.attitude.quaternion
+        let q = Quat(x: a.x, y: a.y, z: a.z, w: a.w)
         if reference == nil {
-            reference = attitude.copy() as? CMAttitude
+            reference = q
+            referenceGravity = Vec3(motion.gravity.x, motion.gravity.y, motion.gravity.z)
             onStatus?("Tracking your AirPods")
         }
         guard let reference else { return }
-        attitude.multiply(byInverseOf: reference)
-        onSample?(MotionSample(yaw: attitude.yaw, pitch: attitude.pitch, time: motion.timestamp))
+        let rate = motion.rotationRate
+        onSample?(MotionSample(rotation: q.relative(to: reference),
+                               gravity: referenceGravity,
+                               speed: Vec3(rate.x, rate.y, rate.z).length,
+                               time: motion.timestamp))
     }
 
     nonisolated func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
@@ -101,8 +111,9 @@ final class SimulatedMotionSource: MotionSource {
     var onStatus: ((String) -> Void)?
 
     private var timer: Timer?
-    private var offset = (yaw: 0.0, pitch: 0.0)
-    private var last = (yaw: 0.0, pitch: 0.0)
+    private var offset = Vec3.zero
+    private var last = Vec3.zero
+    private var lastTime: TimeInterval?
 
     func start() {
         guard timer == nil else { return }
@@ -123,10 +134,13 @@ final class SimulatedMotionSource: MotionSource {
 
     private func tick() {
         let t = ProcessInfo.processInfo.systemUptime
-        // A slow figure-of-eight plus sensor-like jitter.
+        // A slow figure-of-eight plus sensor-like jitter: yaw around z (up), pitch around x.
         let yaw = 0.25 * sin(t * 0.7) + Double.random(in: -0.003...0.003)
         let pitch = 0.14 * sin(t * 1.4) + Double.random(in: -0.003...0.003)
-        last = (yaw, pitch)
-        onSample?(MotionSample(yaw: yaw - offset.yaw, pitch: pitch - offset.pitch, time: t))
+        let rotation = Vec3(pitch, 0, yaw)
+        let speed = lastTime.map { (rotation - last).length / max(t - $0, 1e-3) } ?? 0
+        last = rotation
+        lastTime = t
+        onSample?(MotionSample(rotation: rotation - offset, gravity: Vec3(0, 0, -1), speed: speed, time: t))
     }
 }

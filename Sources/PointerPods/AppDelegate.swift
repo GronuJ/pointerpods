@@ -16,12 +16,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var screenCheckTimer: Timer?
     private var visible = false
     private var statusText = "Pointer off"
+    private var calibratedAxes: PointerAxes?
+    private var calibration: CalibrationSession?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         source = simulate ? SimulatedMotionSource() : HeadphoneMotionSource()
         source.onSample = { [weak self] in self?.handle($0) }
         source.onStatus = { [weak self] in self?.statusText = $0 }
 
+        calibratedAxes = prefs.calibration
         overlay.size = prefs.dotSize
         overlay.color = prefs.dotColor
         resetFilters()
@@ -35,13 +38,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let controlOption = controlKey | optionKey
         hotKeys.register(keyCode: kVK_ANSI_P, modifiers: controlOption) { [weak self] in self?.toggle() }
         hotKeys.register(keyCode: kVK_ANSI_C, modifiers: controlOption) { [weak self] in self?.recenter() }
+        hotKeys.register(keyCode: kVK_ANSI_K, modifiers: controlOption) { [weak self] in self?.startCalibration() }
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.placeOverlay() }
         }
 
-        if simulate || CommandLine.arguments.contains("--show") { setVisible(true) }
+        if CommandLine.arguments.contains("--calibrate") {
+            startCalibration()
+        } else if simulate || CommandLine.arguments.contains("--show") {
+            setVisible(true)
+        }
     }
 
     // MARK: - Pointer
@@ -51,17 +59,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func recenter() {
+        guard calibration == nil else { return }
         source.recenter()
         resetFilters()
     }
 
-    private func setVisible(_ show: Bool) {
+    // MARK: - Calibration
+
+    @objc private func startCalibration() {
+        if !visible { setVisible(true, showTip: false) }
+        let session = CalibrationSession()
+        calibration = session
+        source.recenter()
+        overlay.hideDot()
+        showCalibrationStep(session.step)
+    }
+
+    @objc private func resetCalibration() {
+        prefs.calibration = nil
+        calibratedAxes = nil
+        resetFilters()
+    }
+
+    private func showCalibrationStep(_ step: CalibrationSession.Step) {
+        let target = step.target
+        overlay.showTarget(at: PointerMapper.point(x: target.x, y: target.y, in: overlay.bounds))
+        let number = step.rawValue + 1
+        let total = CalibrationSession.Step.allCases.count
+        overlay.showMessage("\(number)/\(total)  \(step.instruction)  ·  ⌃⌥P cancels")
+    }
+
+    private func handleCalibration(_ sample: MotionSample) {
+        guard var session = calibration else { return }
+        let event = session.feed(rotation: sample.rotation, speed: sample.speed, time: sample.time)
+        calibration = session
+        switch event {
+        case .none:
+            break
+        case let .advanced(step, recenter):
+            if recenter { source.recenter() }
+            NSSound(named: "Tink")?.play()
+            showCalibrationStep(step)
+        case let .finished(axes):
+            calibration = nil
+            prefs.calibration = axes
+            calibratedAxes = axes
+            resetFilters()
+            overlay.hideTarget()
+            NSSound(named: "Glass")?.play()
+            overlay.showMessage("Calibrated ✓  Look at the middle and press ⌃⌥C to recenter any time", for: 4)
+        case let .failed(message):
+            calibration = nil
+            overlay.hideTarget()
+            NSSound(named: "Basso")?.play()
+            overlay.showMessage("\(message). Press ⌃⌥K to try again", for: 5)
+        }
+    }
+
+    private func setVisible(_ show: Bool, showTip: Bool = true) {
         visible = show
         if show {
             placeOverlay()
             resetFilters()
             source.start()  // the first sample becomes the centre of the screen
             source.recenter()
+            if showTip && calibratedAxes == nil {
+                overlay.showMessage("Tip: press ⌃⌥K to calibrate for your head", for: 4)
+            }
             // The slideshow may start (or move to another screen) after the pointer is switched on.
             screenCheckTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.placeOverlay() }
@@ -69,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             screenCheckTimer?.invalidate()
             screenCheckTimer = nil
+            calibration = nil
             source.stop()
             overlay.hide()
             statusText = "Pointer off"
@@ -88,7 +153,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handle(_ sample: MotionSample) {
         guard visible else { return }
-        let target = PointerMapper.point(yaw: sample.yaw, pitch: sample.pitch,
+        if calibration != nil {
+            handleCalibration(sample)
+            return
+        }
+        let axes = calibratedAxes ?? .defaults(gravity: sample.gravity, sensitivity: prefs.sensitivity)
+        let target = PointerMapper.point(rotation: sample.rotation, axes: axes,
                                          in: overlay.bounds, settings: prefs.mapping)
         let x = filterX.filter(target.x, time: sample.time)
         let y = filterY.filter(target.y, time: sample.time)
@@ -113,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        menu.autoenablesItems = false
 
         let toggleItem = NSMenuItem(title: visible ? "Hide Pointer" : "Show Pointer",
                                     action: #selector(toggle), keyEquivalent: "p")
@@ -126,15 +197,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recenterItem.isEnabled = visible
         menu.addItem(recenterItem)
 
+        let calibrateItem = NSMenuItem(title: "Calibrate…", action: #selector(startCalibration), keyEquivalent: "k")
+        calibrateItem.keyEquivalentModifierMask = [.control, .option]
+        calibrateItem.target = self
+        menu.addItem(calibrateItem)
+
+        let resetItem = NSMenuItem(title: "Reset Calibration", action: #selector(resetCalibration), keyEquivalent: "")
+        resetItem.target = self
+        resetItem.isEnabled = calibratedAxes != nil
+        menu.addItem(resetItem)
+
         menu.addItem(.separator())
-        let status = NSMenuItem(title: statusText, action: nil, keyEquivalent: "")
-        status.isEnabled = false
-        menu.addItem(status)
+        for line in [statusText, calibratedAxes == nil ? "Not calibrated (using defaults)" : "Calibrated"] {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
 
-        menu.addItem(submenu("Sensitivity", Sensitivity.allCases, current: prefs.sensitivity, title: \.title) {
+        let sensitivity = submenu(calibratedAxes == nil ? "Sensitivity" : "Sensitivity (set by calibration)",
+                                  Sensitivity.allCases, current: prefs.sensitivity, title: \.title) {
             [weak self] in self?.prefs.sensitivity = $0
-        })
+        }
+        sensitivity.isEnabled = calibratedAxes == nil
+        menu.addItem(sensitivity)
         menu.addItem(submenu("Smoothing", Smoothing.allCases, current: prefs.smoothing, title: \.title) {
             [weak self] in
             self?.prefs.smoothing = $0

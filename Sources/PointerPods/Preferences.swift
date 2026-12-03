@@ -44,7 +44,16 @@ struct Preferences {
         }
     }
 
+    /// Saved calibration, or nil to use the default axes.
+    var calibration: PointerAxes? {
+        get { defaults.data(forKey: "calibration").flatMap { try? JSONDecoder().decode(PointerAxes.self, from: $0) } }
+        nonmutating set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "calibration") }
+            else { defaults.removeObject(forKey: "calibration") }
+        }
+    }
+
     var mapping: MappingSettings {
-        MappingSettings(sensitivity: sensitivity, invertHorizontal: invertHorizontal, invertVertical: invertVertical)
+        MappingSettings(invertHorizontal: invertHorizontal, invertVertical: invertVertical)
     }
 }
