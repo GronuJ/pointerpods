@@ -37,6 +37,24 @@ final class GestureDetectorTests: XCTestCase {
         XCTAssertEqual(run(quiet(10) + flick + quiet(30)).map(\.1), [.flick])
     }
 
+    func testWobbleRightAfterADoubleTapIsNoFlick() {
+        // Seen live: a double tap, then the AirPod wobbling fast for a moment, was also a flick.
+        let wobble: [(Double, Double)] = [(0.3, 16), (0.3, 18), (0.2, 17), (0.1, 4)]
+        let gestures = run(quiet(10) + tap + quiet(8) + tap + wobble + quiet(20)).map(\.1)
+        XCTAssertEqual(gestures, [.tap, .doubleTap])
+    }
+
+    func testOneLongFastTurnIsOneFlick() {
+        // Seen live: flicks firing twice, 0.8 s apart, during one long movement.
+        let longTurn = Array(repeating: (2.0, 20.0), count: 60)
+        XCTAssertEqual(run(quiet(10) + longTurn + quiet(20)).map(\.1), [.flick])
+    }
+
+    func testTwoSeparateFlicksAreTwoFlicks() {
+        let flick: [(Double, Double)] = [(1.0, 5), (2.8, 20), (4.9, 27), (5.6, 21), (0.5, 3)]
+        XCTAssertEqual(run(quiet(10) + flick + quiet(30) + flick + quiet(20)).map(\.1), [.flick, .flick])
+    }
+
     /// Replays a real recording: pointing around, three double taps, three flicks.
     func testRecordedHandGestures() throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "hand-gestures", withExtension: "csv",

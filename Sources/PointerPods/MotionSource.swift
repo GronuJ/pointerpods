@@ -12,6 +12,12 @@ struct MotionSample {
     var speed: Double
     /// Size of the acceleration without gravity, in g (taps show up here).
     var acceleration: Double = 0
+    /// Raw values in the AirPod's frame, for gesture recordings.
+    var accelerationVector = Vec3.zero
+    var rotationRateVector = Vec3.zero
+    var currentGravity = Vec3(0, 0, -1)
+    /// 1 = left AirPod, 2 = right AirPod, 0 = unknown.
+    var sensorLocation = 0
     /// The CoreMotion attitude now and at the recentred pose (device to world, z up).
     var attitude: Quat
     var referenceAttitude: Quat
@@ -116,6 +122,10 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
                                gravity: referenceGravity,
                                speed: Vec3(rate.x, rate.y, rate.z).length,
                                acceleration: Vec3(acc.x, acc.y, acc.z).length,
+                               accelerationVector: Vec3(acc.x, acc.y, acc.z),
+                               rotationRateVector: Vec3(rate.x, rate.y, rate.z),
+                               currentGravity: Vec3(motion.gravity.x, motion.gravity.y, motion.gravity.z),
+                               sensorLocation: motion.sensorLocation.rawValue,
                                attitude: q,
                                referenceAttitude: reference,
                                time: motion.timestamp,

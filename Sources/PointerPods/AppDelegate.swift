@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Recent dot positions, so a gesture can put the dot back where it was before the hand moved.
     private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
     private var dotFrozenUntil: TimeInterval = 0
+    private var recorder: GestureRecorder?
 
     private static let earDetectionHint =
         "Turn off Automatic Ear Detection: System Settings › Bluetooth › ⓘ next to your AirPods"
@@ -70,7 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.updateStemPresses() }
         }
 
-        if CommandLine.arguments.contains("--calibrate") {
+        if CommandLine.arguments.contains("--record-gestures") {
+            startGestureRecording()
+        } else if CommandLine.arguments.contains("--calibrate") {
             startCalibration()
         } else if simulate || CommandLine.arguments.contains("--show") {
             setVisible(true)
@@ -95,13 +98,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// plays and pauses music the rest of the time.
     private func updateStemPresses() {
         slideshowRunning = Displays.slideshowScreen() != nil
-        stemPresses.setActive(prefs.pressChangesSlides && slideshowRunning)
+        stemPresses.setActive(prefs.pressChangesSlides && slideshowRunning && recorder == nil)
         updateMotion()
     }
 
     /// Hand gestures (double tap, flick) work during a slideshow even while the dot is hidden.
     private var gesturesActive: Bool {
-        mode == .hand && prefs.gesturesChangeSlides && slideshowRunning
+        mode == .hand && prefs.gesturesChangeSlides && slideshowRunning && recorder == nil
+    }
+
+    // MARK: - Gesture recording
+
+    @objc private func startGestureRecording() {
+        guard recorder == nil else { return }
+        do {
+            let recorder = try GestureRecorder()
+            self.recorder = recorder
+            recorder.onShow = { [weak self] in self?.overlay.showMessage($0) }
+            recorder.onFinish = { [weak self] url in
+                guard let self else { return }
+                Log.write("gesture recording saved: \(url.path)")
+                self.recorder = nil
+                self.overlay.showMessage("Saved \(url.lastPathComponent). Thank you!", for: 5)
+                self.updateStemPresses()
+            }
+            gestures = GestureDetector()
+            calibration = nil
+            if !visible { setVisible(true, showTip: false) }
+            updateStemPresses()
+            Log.write("gesture recording started: \(recorder.url.path)")
+            recorder.start()
+        } catch {
+            overlay.showMessage("Could not start recording: \(error.localizedDescription)", for: 5)
+        }
     }
 
     /// Motion runs while the dot is shown, or while hand gestures are listened for.
@@ -270,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenCheckTimer?.invalidate()
             screenCheckTimer = nil
             calibration = nil
+            recorder?.stop()
             updateMotion()
             overlay.hide()
             statusText = "Pointer off"
@@ -288,7 +318,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handle(_ sample: MotionSample) {
-        if gesturesActive, calibration == nil,
+        if let recorder {
+            // Only show what was recognised: no slide changes, no frozen dot.
+            let seen = gestures.feed(acceleration: sample.acceleration, rotation: sample.speed, time: sample.time)
+            recorder.record(sample, detected: seen)
+        } else if gesturesActive, calibration == nil,
            let gesture = gestures.feed(acceleration: sample.acceleration, rotation: sample.speed, time: sample.time) {
             handleGesture(gesture, time: sample.time)
         }
@@ -417,6 +451,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         gestureItem.isEnabled = mode == .hand
         menu.addItem(gestureItem)
+        let recordItem = NSMenuItem(title: "Record Gestures (≈3 min)…", action: #selector(startGestureRecording),
+                                    keyEquivalent: "")
+        recordItem.target = self
+        recordItem.isEnabled = recorder == nil
+        menu.addItem(recordItem)
         menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
             self?.prefs.invertHorizontal.toggle()
         })
