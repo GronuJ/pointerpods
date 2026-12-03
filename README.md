@@ -1,7 +1,8 @@
 # PointerPods
 
-Use your AirPods as a laser pointer in PowerPoint on macOS: turn and tilt your head, and a
-red dot moves over your slides.
+Use your AirPods as a laser pointer in PowerPoint on macOS. Turn and tilt your head, or
+hold one AirPod in your hand and point with it, and a red dot moves over your slides.
+Squeeze the stem to change slides.
 
 PointerPods is a small menu-bar app. It reads head tracking through Apple's own
 `CMHeadphoneMotionManager` and draws the dot in a transparent, click-through window above
@@ -40,6 +41,30 @@ Accessibility access, and the dot doesn't need Screen Recording.
 4. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you press it.
 5. Press **⌃⌥P** again to hide the dot.
 
+### Point with an AirPod in your hand
+
+Prefer a real laser-pointer feel? Choose *Point With AirPods › In Your Hand* in the menu.
+
+1. **Turn off Automatic Ear Detection.** Go to System Settings › Bluetooth, click ⓘ next to your
+   AirPods, and turn it off. Otherwise the AirPod stops sending motion as soon as it leaves
+   your ear. PointerPods warns you if the connection keeps dropping. Turn it back on after
+   your talk if you like: with it off, music no longer pauses when you take an AirPod out.
+2. **Put the other AirPod in the case**, so the Mac follows the one in your hand. If macOS
+   switches AirPods anyway, PointerPods recenters by itself.
+3. **Calibrate with ⌃⌥K.** Hold the AirPod like a laser pointer and point **with your whole arm**
+   at the middle, then at the four corners.
+
+AirPods measure how they are turned, not where they are, so moving your hand sideways
+without turning it doesn't move the dot. Pointing with your arm, though, turns the AirPod
+exactly as much as the arm. The hand mode models the AirPod as a laser pointer:
+- Calibration finds which way the AirPod "points" in your grip.
+- After that, only where that beam points counts: left/right around the vertical, and
+  up/down. Twisting the AirPod between your fingers doesn't move the dot.
+- Because you calibrate with whole-arm movements, a little wrist jitter barely moves it.
+- The four corners also correct for perspective when you stand off to the side of the screen.
+
+Head and hand keep separate calibrations.
+
 ### Change slides with your AirPods
 
 While a PowerPoint slideshow is running, **squeeze an AirPods stem once for the next slide,
@@ -63,7 +88,8 @@ The menu-bar icon has the settings:
 
 | Setting | What it does |
 |---|---|
-| Calibrate… / Reset Calibration | See above. Reset goes back to the defaults |
+| Calibrate… / Reset Calibration | See above, for the current mode. Reset goes back to the defaults |
+| Point With AirPods | On your head, or one AirPod in your hand |
 | AirPods Press Changes Slides | Squeeze once for next, twice for back, during a slideshow. On by default |
 | Sensitivity | Before calibrating only: how far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
 | Smoothing | Steadier dot vs. less lag |
@@ -99,7 +125,8 @@ swift test     # mapping, smoothing and display-choice tests, no hardware needed
 
 - `Sources/PointerCore`: pure logic. It takes the head rotation as a rotation vector in the
   buds' frame (`Quat.relative(to:)`), splits it into learned right/up directions
-  (`PointerAxes`), runs the guided calibration (`CalibrationSession`), maps to a screen point
+  (`PointerAxes`), models a hand-held AirPod as a laser beam with a corner-calibrated
+  perspective mapping (`BeamCalibration`), runs the guided calibration (`CalibrationSession`), maps to a screen point
   (`PointerMapper`), smooths with a One Euro filter, and picks the slideshow display.
 - `Sources/PointerPods`: the app. It covers AirPods motion, the overlay window, Carbon
   hotkeys and the menu.
