@@ -82,6 +82,24 @@ struct Preferences {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }
     }
 
+    /// The user has closed the welcome window, so it isn't pushed on them again.
+    var hasSeenWelcome: Bool {
+        get { defaults.bool(forKey: "hasSeenWelcome") }
+        nonmutating set { defaults.set(newValue, forKey: "hasSeenWelcome") }
+    }
+
+    /// Show the welcome & quick start guide on every launch.
+    var welcomeAtLaunch: Bool {
+        get { defaults.bool(forKey: "welcomeAtLaunch") }
+        nonmutating set { defaults.set(newValue, forKey: "welcomeAtLaunch") }
+    }
+
+    /// Show the pointer when a PowerPoint slideshow starts, hide it again when it ends.
+    var autoShowWithSlideshow: Bool {
+        get { defaults.object(forKey: "autoShowWithSlideshow") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "autoShowWithSlideshow") }
+    }
+
     /// Saved head calibration, or nil to use the default axes.
     var headCalibration: PointerAxes? {
         get { load("calibration") }

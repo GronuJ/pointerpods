@@ -56,6 +56,15 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
     private var sensorLocation: CMDeviceMotion.SensorLocation?
     /// The next centre is set because of a device change, not because the user asked.
     private var deviceChangePending = false
+    /// When the last motion sample arrived, and a timer that restarts the updates when none come.
+    /// CMHeadphoneMotionManager can stay silent after the AirPods drop out or another pair
+    /// connects, until the updates are started again (seen when switching to new AirPods).
+    private var lastSampleTime = Date.distantPast
+    private var watchdog: Timer?
+    private var restartsWithoutMotion = 0
+
+    /// Restart the updates after this long without a sample (s).
+    static let silenceLimit: TimeInterval = 5
 
     func start() {
         guard !running else { return }
@@ -74,6 +83,23 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         reference = nil
         manager.delegate = self
         onStatus?("Waiting for AirPods…")
+        lastSampleTime = Date()
+        restartsWithoutMotion = 0
+        startUpdates()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkForSilence() }
+        }
+    }
+
+    func stop() {
+        guard running else { return }
+        running = false
+        watchdog?.invalidate()
+        watchdog = nil
+        manager.stopDeviceMotionUpdates()
+    }
+
+    private func startUpdates() {
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, error in
             MainActor.assumeIsolated {
                 self?.handle(motion: motion, error: error)
@@ -81,10 +107,15 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         }
     }
 
-    func stop() {
-        guard running else { return }
-        running = false
+    /// No motion for a while: stop and start the updates, so a newly connected pair is picked up.
+    /// AirPods out of the ears send nothing either, so this keeps trying, but only logs the first time.
+    private func checkForSilence() {
+        guard running, Date().timeIntervalSince(lastSampleTime) >= Self.silenceLimit else { return }
+        if restartsWithoutMotion == 0 { Log.write("no AirPods motion for \(Int(Self.silenceLimit)) s: restarting motion updates") }
+        restartsWithoutMotion += 1
+        lastSampleTime = Date()
         manager.stopDeviceMotionUpdates()
+        startUpdates()
     }
 
     func recenter() {
@@ -97,6 +128,11 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
             return
         }
         guard let motion else { return }
+        lastSampleTime = Date()
+        if restartsWithoutMotion > 0 {
+            Log.write("AirPods motion back after \(restartsWithoutMotion) restarts")
+            restartsWithoutMotion = 0
+        }
         // A different AirPod has its own orientation: start again from the middle.
         if let sensorLocation, motion.sensorLocation != sensorLocation {
             Log.write("motion now comes from the \(Self.name(of: motion.sensorLocation)) AirPod: recentering")
@@ -198,9 +234,11 @@ final class SimulatedMotionSource: MotionSource {
 
     private func tick() {
         let t = ProcessInfo.processInfo.systemUptime
-        // A slow figure-of-eight plus sensor-like jitter: yaw around z (up), pitch around x.
-        let yaw = 0.25 * sin(t * 0.7) + Double.random(in: -0.003...0.003)
-        let pitch = 0.14 * sin(t * 1.4) + Double.random(in: -0.003...0.003)
+        // A slow figure-of-eight plus a trace of sensor-like jitter. The jitter stays small on
+        // purpose: the fused rotation vector the AirPods send is already smooth, and the
+        // preview should show what a calibrated pointer really looks like.
+        let yaw = 0.25 * sin(t * 0.7) + Double.random(in: -0.0004...0.0004)
+        let pitch = 0.14 * sin(t * 1.4) + Double.random(in: -0.0004...0.0004)
         let rotation = Vec3(pitch, 0, yaw)
         let speed = lastTime.map { (rotation - last).length / max(t - $0, 1e-3) } ?? 0
         last = rotation

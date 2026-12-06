@@ -127,23 +127,34 @@ final class OverlayController {
     }
 
     /// A caption in the lower part of the screen; gone after `duration` if one is given.
+    /// Long hints (an error, the ear-detection tip) wrap instead of running off the screen.
     func showMessage(_ text: String, for duration: TimeInterval? = nil) {
         messageTimer?.invalidate()
-        let font = NSFont.systemFont(ofSize: 26, weight: .semibold)
-        let size = (text as NSString).size(withAttributes: [.font: font])
-        let padding = CGSize(width: 24, height: 14)
+        let font = NSFont.systemFont(ofSize: 22, weight: .medium)
+        let style: [NSAttributedString.Key: Any] = [.font: font]
+        let padding = CGSize(width: 28, height: 16)
+        let maxWidth = max(320, bounds.width * 0.78)
+        let unconstrained = (text as NSString).size(withAttributes: style)
+        let textRect = (text as NSString).boundingRect(
+            with: NSSize(width: min(ceil(unconstrained.width), maxWidth), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin], attributes: style, context: nil)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         messageText.string = text
         messageText.font = font
         messageText.fontSize = font.pointSize
         messageText.frame = CGRect(x: padding.width, y: padding.height,
-                                   width: ceil(size.width) + 2, height: ceil(size.height))
-        messageBox.bounds = CGRect(x: 0, y: 0, width: ceil(size.width) + 2 + 2 * padding.width,
-                                   height: ceil(size.height) + 2 * padding.height)
+                                   width: ceil(textRect.width) + 2, height: ceil(textRect.height))
+        messageBox.bounds = CGRect(x: 0, y: 0, width: ceil(textRect.width) + 2 + 2 * padding.width,
+                                   height: ceil(textRect.height) + 2 * padding.height)
         messageBox.position = CGPoint(x: bounds.midX, y: bounds.height * 0.3)
         messageBox.isHidden = false
         CATransaction.commit()
+        let fadeIn = CABasicAnimation(keyPath: "opacity")
+        fadeIn.fromValue = 0
+        fadeIn.toValue = 1
+        fadeIn.duration = 0.2
+        messageBox.add(fadeIn, forKey: "fadeIn")
         if let duration {
             messageTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.hideMessage() }
@@ -170,20 +181,43 @@ final class OverlayController {
         ring.shadowOffset = .zero
         ring.isHidden = true
 
-        messageBox.backgroundColor = NSColor.black.withAlphaComponent(0.72).cgColor
-        messageBox.cornerRadius = 14
+        messageBox.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
+        messageBox.cornerRadius = 18
+        messageBox.shadowColor = NSColor.black.cgColor
+        messageBox.shadowOpacity = 0.35
+        messageBox.shadowRadius = 24
+        messageBox.shadowOffset = CGSize(width: 0, height: 6)
         messageBox.isHidden = true
         messageText.foregroundColor = NSColor.white.cgColor
         messageText.alignmentMode = .center
+        messageText.isWrapped = true
         messageText.contentsScale = screen?.backingScaleFactor ?? 2
     }
 
     func move(to point: CGPoint) {
+        let appearing = dot.isHidden
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dot.position = point
         dot.isHidden = false
         CATransaction.commit()
+        if appearing {  // a little pop when the dot comes back on screen
+            let pop = CABasicAnimation(keyPath: "transform.scale")
+            pop.fromValue = 0.4
+            pop.toValue = 1
+            pop.duration = 0.22
+            pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            dot.add(pop, forKey: "pop")
+        } else {
+            // Glide to the new position over one motion-sample interval (~20 ms): the 50 Hz
+            // steps become one continuous glide, which reads as steadier, for a frame of lag.
+            let glide = CABasicAnimation(keyPath: "position")
+            glide.fromValue = dot.presentation()?.position ?? point
+            glide.toValue = point
+            glide.duration = 0.022
+            glide.timingFunction = CAMediaTimingFunction(name: .linear)
+            dot.add(glide, forKey: "glide")
+        }
     }
 
     private func styleDot() {

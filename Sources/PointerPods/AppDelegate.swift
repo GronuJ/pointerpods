@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
     private var dotFrozenUntil: TimeInterval = 0
     private var recorder: GestureRecorder?
+    private let welcome = WelcomeController()
+    /// True while the pointer was switched on by Auto-Show with Slideshow.
+    private var autoShownForSlideshow = false
     /// The fast turn going on right now (peak speed and peak vertical part), for the log.
     private var fastTurn: (start: TimeInterval, peak: Double, vertical: Double, samples: Int, fired: Bool)?
 
@@ -84,11 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if simulate || CommandLine.arguments.contains("--show") {
             setVisible(true)
         }
+
+        if prefs.welcomeAtLaunch || !prefs.hasSeenWelcome {
+            welcome.showWelcome()
+        }
     }
 
     // MARK: - Pointer
 
     @objc private func toggle() {
+        autoShownForSlideshow = false
         setVisible(!visible)
     }
 
@@ -105,7 +113,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStemPresses() {
         updateSlideshowRunning()
         stemPresses.setActive(prefs.pressChangesSlides && slideshowRunning && recorder == nil)
+        updateAutoShow()
         updateMotion()
+    }
+
+    /// With *Auto-Show Pointer with Slideshow*, the dot appears when a PowerPoint slideshow
+    /// starts and hides again when it ends. Only a pointer that was auto-shown is auto-hidden,
+    /// so one the user switched on by hand stays on.
+    private func updateAutoShow() {
+        guard prefs.autoShowWithSlideshow else { return }
+        if slideshowRunning, !visible, calibration == nil, recorder == nil {
+            setVisible(true, showTip: false)
+            autoShownForSlideshow = true
+        } else if !slideshowRunning, visible, autoShownForSlideshow, calibration == nil, recorder == nil {
+            autoShownForSlideshow = false
+            setVisible(false)
+        }
     }
 
     /// A slideshow counts as running while a PowerPoint window covers a whole screen. Animations
@@ -217,6 +240,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusText = error
         if visible { overlay.showMessage(error, for: 5) }
         Log.write(error)
+    }
+
+    // MARK: - Welcome, about and updates
+
+    @objc private func showWelcome() {
+        NSApp.activate(ignoringOtherApps: true)
+        welcome.showWelcome()
+    }
+
+    @objc private func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        let credits = NSAttributedString(string: """
+        Your AirPods are the laser pointer.
+
+        Point at your slides by turning your head — or by holding an AirPod like a laser \
+        pointer. Squeeze the stem to change slides. Nothing leaves your Mac.
+
+        Inspired by MousePods for Linux.
+        """)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    @objc private func checkForUpdates() {
+        NSWorkspace.shared.open(Links.releases)
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        guard let error = LaunchAtLogin.set(!LaunchAtLogin.isEnabled) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Launch at Login"
+        alert.informativeText = "PointerPods needs to be in /Applications or ~/Applications for this.\n(\(error))"
+        alert.runModal()
     }
 
     // MARK: - Calibration
@@ -428,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         image?.isTemplate = true
         statusItem.button?.image = image
         statusItem.button?.title = image == nil ? "PP" : ""
+        statusItem.button?.toolTip = "PointerPods — your AirPods are the laser pointer"
     }
 
     // MARK: - Menu
@@ -435,6 +491,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.autoenablesItems = false
+
+        // Status at a glance.
+        let statusItem = NSMenuItem(title: statusText, action: nil, keyEquivalent: "")
+        statusItem.isEnabled = false
+        menu.addItem(statusItem)
+        let modeName = mode == .hand ? "hand" : "head"
+        let calibrationItem = NSMenuItem(title: isCalibrated ? "Calibrated · \(modeName) mode"
+                                                             : "Not calibrated · \(modeName) mode",
+                                         action: nil, keyEquivalent: "")
+        calibrationItem.isEnabled = false
+        menu.addItem(calibrationItem)
+
+        menu.addItem(.separator())
+        menu.addItem(section("Pointer"))
 
         let toggleItem = NSMenuItem(title: visible ? "Hide Pointer" : "Show Pointer",
                                     action: #selector(toggle), keyEquivalent: "p")
@@ -446,11 +516,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recenterItem.keyEquivalentModifierMask = [.control, .option]
         recenterItem.target = self
         recenterItem.isEnabled = visible
+        recenterItem.toolTip = "Put the dot back in the middle — look at the middle of the slide"
         menu.addItem(recenterItem)
 
         let calibrateItem = NSMenuItem(title: "Calibrate…", action: #selector(startCalibration), keyEquivalent: "k")
         calibrateItem.keyEquivalentModifierMask = [.control, .option]
         calibrateItem.target = self
+        calibrateItem.toolTip = "Look at the rings that appear and hold still on each one"
         menu.addItem(calibrateItem)
 
         let resetItem = NSMenuItem(title: "Reset Calibration", action: #selector(resetCalibration), keyEquivalent: "")
@@ -459,20 +531,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(resetItem)
 
         menu.addItem(.separator())
+        menu.addItem(section("Setup"))
         menu.addItem(submenu("Point With AirPods", ControlMode.allCases, current: mode, title: \.title) {
             [weak self] in self?.setMode($0)
         })
+        menu.addItem(displayMenu())
 
         menu.addItem(.separator())
-        let calibrated = isCalibrated ? "Calibrated" : "Not calibrated (using defaults)"
-        let where_ = mode == .hand ? "in hand" : "on head"
-        for line in [statusText, "\(calibrated), \(where_)"] {
-            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-
+        menu.addItem(section("Settings"))
+        menu.addItem(submenu("Dot Size", DotSize.allCases, current: prefs.dotSize, title: \.title) {
+            [weak self] in
+            self?.prefs.dotSize = $0
+            self?.overlay.size = $0
+        })
+        menu.addItem(submenu("Dot Color", DotColor.allCases, current: prefs.dotColor, title: \.title) {
+            [weak self] in
+            self?.prefs.dotColor = $0
+            self?.overlay.color = $0
+        })
         let sensitivity = submenu(isCalibrated ? "Sensitivity (set by calibration)" : "Sensitivity",
                                   Sensitivity.allCases, current: prefs.sensitivity, title: \.title) {
             [weak self] in self?.prefs.sensitivity = $0
@@ -484,43 +560,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.prefs.smoothing = $0
             self?.resetFilters()
         })
-        menu.addItem(submenu("Dot Size", DotSize.allCases, current: prefs.dotSize, title: \.title) {
-            [weak self] in
-            self?.prefs.dotSize = $0
-            self?.overlay.size = $0
-        })
-        menu.addItem(submenu("Dot Color", DotColor.allCases, current: prefs.dotColor, title: \.title) {
-            [weak self] in
-            self?.prefs.dotColor = $0
-            self?.overlay.color = $0
-        })
-        menu.addItem(displayMenu())
-
-        menu.addItem(checkbox("AirPods Press Changes Slides (1× next, 2× back)",
-                              on: prefs.pressChangesSlides) { [weak self] in
-            self?.prefs.pressChangesSlides.toggle()
-            self?.updateStemPresses()
-        })
-        let flickNext = prefs.swapFlicks ? "Left" : "Right", flickBack = prefs.swapFlicks ? "Right" : "Left"
-        let gestureItem = checkbox("In Hand: Double-Tap or Flick \(flickNext) = Next, Flick \(flickBack) = Back",
-                                   on: prefs.gesturesChangeSlides) { [weak self] in
-            self?.prefs.gesturesChangeSlides.toggle()
-            self?.updateMotion()
-        }
-        gestureItem.isEnabled = mode == .hand
-        menu.addItem(gestureItem)
-        let swapItem = checkbox("Swap Flick Directions", on: prefs.swapFlicks) { [weak self] in
-            self?.prefs.swapFlicks.toggle()
-        }
-        swapItem.isEnabled = mode == .hand
-        menu.addItem(swapItem)
-        for (title, action) in [("Record Gestures, Part 1 (≈2½ min)…", #selector(recordPart1)),
-                                ("Record Gestures, Part 2 (≈2½ min)…", #selector(recordPart2))] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            item.isEnabled = recorder == nil
-            menu.addItem(item)
-        }
         menu.addItem(checkbox("Invert Left/Right", on: prefs.invertHorizontal) { [weak self] in
             self?.prefs.invertHorizontal.toggle()
         })
@@ -529,8 +568,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
 
         menu.addItem(.separator())
+        menu.addItem(section("Slide Control"))
+        let pressItem = checkbox("AirPods Press Changes Slides", on: prefs.pressChangesSlides) { [weak self] in
+            self?.prefs.pressChangesSlides.toggle()
+            self?.updateStemPresses()
+        }
+        pressItem.toolTip = "Squeeze the stem once for the next slide, twice for the previous one — during a slideshow"
+        menu.addItem(pressItem)
+        let gestureItem = checkbox("In-Hand Gestures Change Slides", on: prefs.gesturesChangeSlides) { [weak self] in
+            self?.prefs.gesturesChangeSlides.toggle()
+            self?.updateMotion()
+        }
+        gestureItem.isEnabled = mode == .hand
+        gestureItem.toolTip = "Double-tap the AirPod or flick your wrist — hand mode only"
+        menu.addItem(gestureItem)
+        let swapItem = checkbox("Swap Flick Directions", on: prefs.swapFlicks) { [weak self] in
+            self?.prefs.swapFlicks.toggle()
+        }
+        swapItem.isEnabled = mode == .hand
+        menu.addItem(swapItem)
+        let autoShowItem = checkbox("Auto-Show Pointer with Slideshow", on: prefs.autoShowWithSlideshow) {
+            [weak self] in
+            guard let self else { return }
+            self.prefs.autoShowWithSlideshow.toggle()
+            self.updateStemPresses()
+        }
+        autoShowItem.toolTip = "Show the dot when PowerPoint starts a slideshow, hide it when the slideshow ends"
+        menu.addItem(autoShowItem)
+        menu.addItem(gesturesRecordingMenu())
+
+        menu.addItem(.separator())
+        menu.addItem(section("App"))
+        menu.addItem(checkbox("Launch at Login", on: LaunchAtLogin.isEnabled) { [weak self] in
+            self?.toggleLaunchAtLogin()
+        })
+        let welcomeItem = NSMenuItem(title: "Welcome & Quick Start…", action: #selector(showWelcome), keyEquivalent: "")
+        welcomeItem.target = self
+        menu.addItem(welcomeItem)
+        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updatesItem.target = self
+        menu.addItem(updatesItem)
+        let aboutItem = NSMenuItem(title: "About PointerPods", action: #selector(showAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
+
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit PointerPods", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
+    }
+
+    /// A small grey section header. Keeps the menu scannable without extra separators.
+    private func section(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: title.uppercased(), attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .kern: 0.6,
+        ])
+        item.isEnabled = false
+        return item
+    }
+
+    private func gesturesRecordingMenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Record Gestures…", action: nil, keyEquivalent: "")
+        parent.toolTip = "Guided recordings of your gestures, saved so the detector can be tuned"
+        let sub = NSMenu()
+        let parts: [(String, () -> Void)] = [
+            ("Part 1 (≈2½ min)…", { [weak self] in _ = self?.recordPart1() }),
+            ("Part 2 (≈2½ min)…", { [weak self] in _ = self?.recordPart2() }),
+        ]
+        for (title, handler) in parts {
+            let item = ClosureMenuItem(title: title, action: handler)
+            item.isEnabled = recorder == nil
+            sub.addItem(item)
+        }
+        parent.submenu = sub
+        return parent
     }
 
     private func displayMenu() -> NSMenuItem {
