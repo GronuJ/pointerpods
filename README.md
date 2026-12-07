@@ -38,7 +38,7 @@ telemetry. Your motion data never leaves your Mac.
 
 | | |
 |---|---|
-| 🎯 **Laser dot** | Smooth, low-latency dot (One Euro filter) in red, green or blue, three sizes |
+| 🎯 **Laser dot** | A red dot drawn at your screen's refresh rate (up to 120 Hz), smoothly interpolated between AirPods motion samples |
 | 🧠 **Head mode** | Look where the dot should go — calibrated to your AirPods and your screen |
 | ✋ **Hand mode** | Hold one AirPod like a laser pointer and point with your whole arm; corner calibration corrects perspective |
 | ⏭️ **Slide control** | Squeeze the stem: once = next slide, twice = back. In hand mode: double-tap or flick your wrist |
@@ -58,16 +58,15 @@ cd pointerpods
 open ~/Applications/PointerPods.app
 ```
 
-On the first launch a short **Welcome & Quick Start** guide explains everything. The first
-time you switch the pointer on, macOS asks for **Motion & Fitness** access — allow it. The
+The first time you switch the pointer on, macOS asks for **Motion & Fitness** access — allow it. The
 first time you squeeze an AirPods stem during a slideshow, macOS asks whether PointerPods may
 control **PowerPoint**. Allow that too. Nothing else is needed: the hotkeys don't need
 Accessibility access, and the dot doesn't need Screen Recording.
 
 ## Use
 
-1. Put your AirPods in and start your PowerPoint slideshow. With **Auto-Show** (on by
-   default) the dot appears by itself; otherwise press **⌃⌥P**.
+1. Put your AirPods in and start your PowerPoint slideshow. The dot appears by itself and
+   goes again when the slideshow ends. Anywhere else, press **⌃⌥P**.
 2. **Once:** press **⌃⌥K** (Control-Option-K) to calibrate. Rings appear in the middle and
    near the right, left, top and bottom edges. Look at each and hold still until it ticks.
    The calibration is saved. Calibrate again if you present on a very different screen size
@@ -108,8 +107,7 @@ Head and hand keep separate calibrations.
 
 While a PowerPoint slideshow is running, **squeeze an AirPods stem once for the next slide,
 twice for the previous one**. When no slideshow is running, a squeeze plays and pauses music
-as usual: PointerPods only listens for presses while a slideshow is on screen. You can switch
-this off in the menu (*Slide Control › AirPods Press Changes Slides*).
+as usual: PointerPods only listens for presses while a slideshow is on screen.
 
 **With the AirPod in your hand** you can't squeeze the stem, so gestures change slides:
 
@@ -118,30 +116,22 @@ this off in the menu (*Slide Control › AirPods Press Changes Slides*).
 
 A flick is a quick turn of the wrist sideways and back, like turning a page. Rolling the
 wrist, pointing fast, dropping the arm or talking with your hands doesn't count. This works
-during a slideshow even while the dot is hidden. *Swap Flick Directions* in the menu turns
-the flicks around.
+during a slideshow even while the dot is hidden.
 
-The gestures were tuned on labelled recordings (*Slide Control › Record Gestures…*). In
+The gestures were tuned on labelled recordings (in `Tests/PointerCoreTests/Fixtures`). In
 those, all 5 double taps and all 10 flicks were found, each the right way. Single taps, fast
 pointing, wrist rolls, dropping the arm, regripping and 15 s of talking triggered nothing.
 
-## Settings reference
+## Menu
 
-The menu-bar icon has the settings, grouped into sections:
+The menu-bar icon keeps it short:
 
-| Setting | What it does |
+| Item | What it does |
 |---|---|
-| Calibrate… / Reset Calibration | See above, for the current mode. Reset goes back to the defaults |
-| Point With AirPods | *On Your Head*, or one AirPod *In Your Hand* |
+| Show / Hide Pointer, Recenter, Calibrate… | The same as the shortcuts below |
+| Point With Your Head / an AirPod in Your Hand | Head or hand mode. Each keeps its own calibration |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
-| Dot Size / Dot Color | Small/medium/large; red, green or blue |
-| Sensitivity | Before calibrating only: how far you turn your head to reach the edge. Medium = 20° left/right, 12° up/down |
-| Smoothing | Steadier dot vs. less lag |
-| Invert Left/Right, Up/Down | If the dot moves the wrong way |
-| AirPods Press Changes Slides | Squeeze once for next, twice for back, during a slideshow. On by default |
-| In-Hand Gestures Change Slides | Double-tap and wrist flicks change slides in hand mode. On by default |
-| Auto-Show Pointer with Slideshow | The dot appears when a slideshow starts and hides when it ends. On by default |
-| Record Gestures… | Guided recordings of your gestures, saved for tuning |
+| Launch at Login | Start PointerPods with your Mac |
 
 Keynote, PDFs and anything else on screen work too: the dot sits above every app. With
 *Automatic*, it goes to the main screen when no PowerPoint slideshow is running.
@@ -180,14 +170,13 @@ Keynote, PDFs and anything else on screen work too: the dot sits above every app
   open build/PointerPods.app --args --simulate   # the dot moves in a figure eight
   ```
   `--show` switches the pointer on at launch, and `--calibrate` starts a calibration.
-- **Where do I get updates?** The menu's *Check for Updates…* opens the
+- **Where do I get updates?** On the
   [Releases](https://github.com/GronuJ/pointerpods/releases) page.
 
 ## Roadmap
 
 - Notarized, downloadable builds and automatic updates
 - Slide control for Keynote and other presentation apps
-- Fine-tuning sliders for sensitivity after calibration
 - Several saved calibrations, e.g. one per screen or room
 
 ## Support PointerPods
@@ -209,10 +198,11 @@ Tools/make-icon.sh   # regenerates Resources/AppIcon.icns
   buds' frame (`Quat.relative(to:)`), splits it into learned right/up directions
   (`PointerAxes`), models a hand-held AirPod as a laser beam with a corner-calibrated
   perspective mapping (`BeamCalibration`), runs the guided calibration (`CalibrationSession`),
-  maps to a screen point (`PointerMapper`), smooths with a One Euro filter, picks the
-  slideshow display, and recognises double taps and flicks (`GestureDetector`).
+  maps to a screen point (`PointerMapper`), smooths with a One Euro filter and plays the dot
+  back smoothly at the display's frame rate (`DotPlayback`), picks the slideshow display, and
+  recognises double taps and flicks (`GestureDetector`).
 - `Sources/PointerPods`: the app. It covers AirPods motion, the overlay window, Carbon
-  hotkeys, the welcome window and the menu.
+  hotkeys and the menu.
 - `Resources/Info.plist`: includes `NSMotionUsageDescription`. Without it, macOS kills any
   process that reads headphone motion. That's why this is a signed `.app` and not a script.
 

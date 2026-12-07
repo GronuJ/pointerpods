@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Smoother dot: drawn at the display's refresh rate and interpolated between motion samples,
+  so Bluetooth bursts no longer make it stop and jump
+- Simpler menu: Sensitivity, Smoothing, Invert, Dot Size and Color, Swap Flicks, the slide
+  control toggles, Record Gestures, the welcome window, Check for Updates and About are gone.
+  Stem presses, hand gestures and Auto-Show are always on
+- AirPods motion restarts by itself when a new pair connects
+
 ## 1.0.0 — first public release
 
 - Laser dot driven by AirPods head tracking, above every app including PowerPoint slideshows

@@ -1,34 +1,6 @@
 import AppKit
 import QuartzCore
 
-enum DotSize: String, CaseIterable {
-    case small, medium, large
-
-    var title: String { rawValue.capitalized }
-
-    var diameter: CGFloat {
-        switch self {
-        case .small: 14
-        case .medium: 22
-        case .large: 34
-        }
-    }
-}
-
-enum DotColor: String, CaseIterable {
-    case red, green, blue
-
-    var title: String { rawValue.capitalized }
-
-    var color: NSColor {
-        switch self {
-        case .red: NSColor(srgbRed: 1.0, green: 0.12, blue: 0.1, alpha: 1)
-        case .green: NSColor(srgbRed: 0.15, green: 1.0, blue: 0.3, alpha: 1)
-        case .blue: NSColor(srgbRed: 0.2, green: 0.55, blue: 1.0, alpha: 1)
-        }
-    }
-}
-
 /// A transparent, click-through window above everything (including PowerPoint's slideshow)
 /// that draws the laser dot. It never takes focus, so keyboard and clicker keep going to PowerPoint.
 private final class OverlayPanel: NSPanel {
@@ -53,7 +25,7 @@ private final class OverlayPanel: NSPanel {
 }
 
 @MainActor
-final class OverlayController {
+final class OverlayController: NSObject {
     private var panel: OverlayPanel?
     private let dot = CALayer()
     private let ring = CAShapeLayer()
@@ -62,8 +34,10 @@ final class OverlayController {
     private var messageTimer: Timer?
     private(set) var screen: NSScreen?
 
-    var size: DotSize = .medium { didSet { styleDot() } }
-    var color: DotColor = .red { didSet { styleDot() } }
+    private var displayLink: CADisplayLink?
+    /// Called once per display frame (60–120 Hz) while the overlay is on screen, with the time
+    /// the frame will appear (CACurrentMediaTime clock).
+    var onFrame: ((CFTimeInterval) -> Void)?
 
     /// The drawing area in the panel's own coordinates (origin bottom-left).
     var bounds: CGRect { panel?.contentView?.bounds ?? .zero }
@@ -81,7 +55,12 @@ final class OverlayController {
             self.panel = panel
             styleDot()
             styleRingAndMessage()
+            // Follows the screen the panel is on, at that screen's refresh rate.
+            let link = view.displayLink(target: self, selector: #selector(frame(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
         }
+        displayLink?.isPaused = false
         if self.screen != screen {
             panel?.setFrame(screen.frame, display: true)
             messageText.contentsScale = screen.backingScaleFactor
@@ -93,7 +72,12 @@ final class OverlayController {
         panel?.orderFrontRegardless()
     }
 
+    @objc private func frame(_ link: CADisplayLink) {
+        onFrame?(link.targetTimestamp)
+    }
+
     func hide() {
+        displayLink?.isPaused = true
         hideTarget()
         hideMessage()
         panel?.orderOut(nil)
@@ -194,6 +178,7 @@ final class OverlayController {
         messageText.contentsScale = screen?.backingScaleFactor ?? 2
     }
 
+    /// Puts the dot at `point` right away. Called every display frame, so no animation is needed.
     func move(to point: CGPoint) {
         let appearing = dot.isHidden
         CATransaction.begin()
@@ -208,21 +193,12 @@ final class OverlayController {
             pop.duration = 0.22
             pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
             dot.add(pop, forKey: "pop")
-        } else {
-            // Glide to the new position over one motion-sample interval (~20 ms): the 50 Hz
-            // steps become one continuous glide, which reads as steadier, for a frame of lag.
-            let glide = CABasicAnimation(keyPath: "position")
-            glide.fromValue = dot.presentation()?.position ?? point
-            glide.toValue = point
-            glide.duration = 0.022
-            glide.timingFunction = CAMediaTimingFunction(name: .linear)
-            dot.add(glide, forKey: "glide")
         }
     }
 
     private func styleDot() {
-        let d = size.diameter
-        let c = color.color.cgColor
+        let d: CGFloat = 22
+        let c = NSColor(srgbRed: 1.0, green: 0.12, blue: 0.1, alpha: 1).cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
