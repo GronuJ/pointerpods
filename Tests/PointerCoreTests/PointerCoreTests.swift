@@ -214,6 +214,31 @@ final class OneEuroFilterTests: XCTestCase {
         XCTAssertEqual(f.filter(99, time: 1), 10)
     }
 
+    func testRandomSensorNoiseStaysSmall() {
+        // Uniform sensor-like noise (±6.5 pt per sample at 50 Hz): the noise gate must keep
+        // the bandwidth at its minimum instead of letting the noise open it, so the dot stays
+        // well inside the noise band while it is still.
+        var seed: UInt64 = 42
+        func noise() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double((seed >> 33) % 1000) / 1000 * 2 - 1
+        }
+        var medium = Smoothing.medium.makeFilter()
+        var strong = Smoothing.strong.makeFilter()
+        _ = medium.filter(500, time: 0)
+        _ = strong.filter(500, time: 0)
+        var mediumSquares = 0.0, maxStrong = 0.0
+        for i in 1...400 {
+            let noisy = 500 + noise() * 6.5
+            let m = medium.filter(noisy, time: Double(i) / 50)
+            let s = strong.filter(noisy, time: Double(i) / 50)
+            mediumSquares += (m - 500) * (m - 500)
+            maxStrong = max(maxStrong, abs(s - 500))
+        }
+        XCTAssertLessThan((mediumSquares / 400).squareRoot(), 1.3)
+        XCTAssertLessThan(maxStrong, 2.5)
+    }
+
     func testStrongerSmoothingIsSteadier() {
         func lag(_ s: Smoothing) -> Double {
             var f = s.makeFilter()
