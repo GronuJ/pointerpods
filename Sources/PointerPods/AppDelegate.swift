@@ -32,13 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var screenCheckTimer: Timer?
     private var slideshowTimer: Timer?
     private var slideshowRunning = false
+    private var slideshowWasRunning = false
     /// The screen the slideshow was last seen on, and how many checks in a row missed it since.
     private var slideshowScreen: NSScreen?
     private var missedSlideshowChecks = 0
     /// The pointer was switched on because a slideshow started, so it goes off when it ends.
     private var shownForSlideshow = false
     private var recentDisconnects: [Date] = []
-    private var lastDelayLog: TimeInterval = 0
+    private var lastPlaybackLog: TimeInterval = 0
+    private var framesDrawn = 0, framesHeld = 0
     private var lastDropoutWarning: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -181,18 +183,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let frozen {
             if sample.time < frozen.until { point = frozen.point } else { self.frozen = nil }
         }
-        let now = CACurrentMediaTime()
-        playback.push(.init(point.x, point.y), time: sample.time, arrival: now)
-        if now - lastDelayLog > 30 {
-            lastDelayLog = now
-            Log.write(String(format: "dot drawn %.0f ms behind the motion", playback.delay * 1000))
-        }
+        playback.push(.init(point.x, point.y), time: sample.time, arrival: CACurrentMediaTime())
     }
 
     /// Called once per display frame while the overlay is on screen.
     private func drawFrame(at time: CFTimeInterval) {
         guard visible, calibration == nil, let p = playback.position(at: time) else { return }
         overlay.move(to: CGPoint(x: p.x, y: p.y))
+        framesDrawn += 1
+        if playback.isHolding(at: time) { framesHeld += 1 }
+        if time - lastPlaybackLog > 30 {
+            // Held frames ran out of samples and showed the dot standing still: few is smooth.
+            Log.write(String(format: "playback: %d frames, %d held, delay %.0f ms, latency %.0f ms",
+                             framesDrawn, framesHeld, playback.delay * 1000, (playback.clockOffset ?? 0) * 1000))
+            lastPlaybackLog = time
+            framesDrawn = 0
+            framesHeld = 0
+        }
     }
 
     private func updateStatusIcon() {
@@ -226,14 +233,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Stem presses change slides only during a slideshow, so they play and pause music otherwise.
         stemPresses.setActive(slideshowRunning)
         // The dot appears when a slideshow starts and goes again when it ends, unless it was
-        // switched on by hand.
-        if slideshowRunning, !visible, calibration == nil {
+        // switched on by hand. Hiding it with ⌃⌥P during the slideshow keeps it hidden.
+        if slideshowRunning, !slideshowWasRunning, !visible, calibration == nil {
             setVisible(true, showTip: false)
             shownForSlideshow = true
         } else if !slideshowRunning, visible, shownForSlideshow, calibration == nil {
             shownForSlideshow = false
             setVisible(false)
         }
+        slideshowWasRunning = slideshowRunning
         updateMotion()
     }
 
@@ -271,6 +279,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         source.recenter()
         overlay.hideDot()
         showCalibrationStep(session)
+    }
+
+    @objc private func resetCalibration() {
+        switch mode {
+        case .head: prefs.headCalibration = nil; headAxes = nil
+        case .hand: prefs.handCalibration = nil; handBeam = nil
+        }
+        resetSmoothing()
     }
 
     private var isCalibrated: Bool { mode == .hand ? handBeam != nil : headAxes != nil }
@@ -384,6 +400,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recenterItem.isEnabled = visible
         menu.addItem(recenterItem)
         menu.addItem(item("Calibrate…", key: "k", action: #selector(startCalibration)))
+        let resetItem = NSMenuItem(title: "Reset Calibration", action: #selector(resetCalibration), keyEquivalent: "")
+        resetItem.target = self
+        resetItem.isEnabled = isCalibrated
+        menu.addItem(resetItem)
 
         menu.addItem(.separator())
         for option in ControlMode.allCases {

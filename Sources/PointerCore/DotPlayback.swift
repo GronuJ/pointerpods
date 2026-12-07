@@ -14,8 +14,8 @@ public struct DotPlayback: Sendable {
         public init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
     }
 
-    /// How far behind the frame time the dot is drawn, in seconds: how old the newest sample
-    /// recently got before the next one arrived, plus `margin`.
+    /// How far behind the frame time the dot is drawn, on top of `clockOffset`, in seconds: how
+    /// old the newest sample recently got before the next one arrived, plus `margin`.
     public private(set) var delay: Double
     /// Slack on top of the lateness, in seconds.
     public var margin: Double
@@ -26,6 +26,9 @@ public struct DotPlayback: Sendable {
 
     private var samples: [(time: Double, point: Point)] = []
     private var lastArrival: Double?
+    /// The smallest `arrival - time` seen: the fixed part of the latency, plus any offset between
+    /// the sensor's clock and the frame clock. Only the lateness on top of it is jitter.
+    public private(set) var clockOffset: Double?
 
     public init(margin: Double = 0.008, maxDelay: Double = 0.12, relax: Double = 3) {
         self.margin = margin
@@ -37,6 +40,7 @@ public struct DotPlayback: Sendable {
     public mutating func reset() {
         samples.removeAll()
         lastArrival = nil
+        clockOffset = nil
     }
 
     /// Adds a sample.
@@ -48,7 +52,8 @@ public struct DotPlayback: Sendable {
         if let last = samples.last, time <= last.time { return }
         // How old the newest sample had become by the time this one arrived: the frames in
         // between had nothing newer to show, so the delay must cover that much.
-        let lateness = arrival - (samples.last?.time ?? time)
+        clockOffset = min(clockOffset ?? .infinity, arrival - time)
+        let lateness = arrival - (samples.last?.time ?? time) - clockOffset!
         if lateness + margin > delay {
             delay = lateness + margin
         } else if let lastArrival {
@@ -61,11 +66,20 @@ public struct DotPlayback: Sendable {
         if let newest = samples.last?.time { samples.removeAll { newest - $0.time > 0.5 } }
     }
 
-    /// Where to draw the dot for a frame shown at `now` (same clock as `arrival`), or nil if there
-    /// are no samples yet.
+    /// The sensor time shown at `now`.
+    private func renderTime(at now: Double) -> Double { now - (clockOffset ?? 0) - delay }
+
+    /// True if a frame at `now` has run past the newest sample and shows it standing still.
+    public func isHolding(at now: Double) -> Bool {
+        guard let last = samples.last else { return false }
+        return renderTime(at: now) > last.time
+    }
+
+    /// Where to draw the dot for a frame at `now` (same clock as `arrival`), or nil if there are
+    /// no samples yet.
     public func position(at now: Double) -> Point? {
         guard let first = samples.first, let last = samples.last else { return nil }
-        let t = now - delay
+        let t = renderTime(at: now)
         if t <= first.time { return first.point }
         if t >= last.time { return last.point }
         // The last sample at or before t.

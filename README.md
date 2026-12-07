@@ -129,6 +129,7 @@ The menu-bar icon keeps it short:
 | Item | What it does |
 |---|---|
 | Show / Hide Pointer, Recenter, Calibrate… | The same as the shortcuts below |
+| Reset Calibration | Back to the defaults for the current mode |
 | Point With Your Head / an AirPod in Your Hand | Head or hand mode. Each keeps its own calibration |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
 | Launch at Login | Start PointerPods with your Mac |

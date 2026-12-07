@@ -35,8 +35,8 @@ final class OverlayController: NSObject {
     private(set) var screen: NSScreen?
 
     private var displayLink: CADisplayLink?
-    /// Called once per display frame (60–120 Hz) while the overlay is on screen, with the time
-    /// the frame will appear (CACurrentMediaTime clock).
+    /// Called once per display frame (60–120 Hz) while the overlay is on screen, with the frame's
+    /// time on the CACurrentMediaTime clock (the clock motion arrivals are stamped with).
     var onFrame: ((CFTimeInterval) -> Void)?
 
     /// The drawing area in the panel's own coordinates (origin bottom-left).
@@ -73,7 +73,7 @@ final class OverlayController: NSObject {
     }
 
     @objc private func frame(_ link: CADisplayLink) {
-        onFrame?(link.targetTimestamp)
+        onFrame?(link.timestamp)
     }
 
     func hide() {
