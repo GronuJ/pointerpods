@@ -305,6 +305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case let .advanced(_, recenter):
             if recenter { source.recenter() }
             NSSound(named: "Tink")?.play()
+            overlay.completeTarget()
             showCalibrationStep(session)
         case let .finished(result):
             calibration = nil
@@ -313,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case let .hand(beam): prefs.handCalibration = beam; handBeam = beam
             }
             resetSmoothing()
-            overlay.hideTarget()
+            overlay.completeTarget()
             NSSound(named: "Glass")?.play()
             let aim = mode == .hand ? "Point at the middle" : "Look at the middle"
             overlay.showMessage("\(aim) and press ⌃⌥C to recenter any time", lead: "Calibrated", for: 4)

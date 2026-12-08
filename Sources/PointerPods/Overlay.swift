@@ -148,6 +148,59 @@ final class OverlayController: NSObject {
         target.isHidden = true
     }
 
+    /// The current step was captured: the ring closes and fades out with a short pulse where it
+    /// was, while the next target (if any) appears.
+    func completeTarget() {
+        guard !target.isHidden, let parent = target.superlayer else { return }
+        let done = CAShapeLayer()
+        done.frame = target.frame
+        done.path = progressArc.path
+        done.fillColor = nil
+        done.strokeColor = Theme.ink.cgColor
+        done.lineWidth = Theme.ringWidth
+        done.lineCap = .round
+        done.shadowColor = NSColor.black.cgColor
+        done.shadowOpacity = 0.35
+        done.shadowRadius = 3
+        done.shadowOffset = .zero
+        let center = CALayer()
+        let td: CGFloat = 8
+        center.frame = CGRect(x: done.bounds.midX - td / 2, y: done.bounds.midY - td / 2, width: td, height: td)
+        center.cornerRadius = td / 2
+        center.backgroundColor = Theme.laser.cgColor
+        done.addSublayer(center)
+        parent.addSublayer(done)
+
+        let close = CABasicAnimation(keyPath: "strokeEnd")
+        close.fromValue = progressArc.strokeEnd
+        close.toValue = 1
+        close.duration = 0.12
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        grow.fromValue = 1
+        grow.toValue = 1.4
+        grow.beginTime = 0.12
+        grow.duration = 0.3
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.beginTime = 0.12
+        fade.duration = 0.3
+        // Hold the start values until the pulse begins (the layer's own opacity is already 0).
+        grow.fillMode = .backwards
+        fade.fillMode = .backwards
+        let group = CAAnimationGroup()
+        group.animations = [close, grow, fade]
+        group.duration = 0.42
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { done.removeFromSuperlayer() }
+        done.opacity = 0
+        done.add(group, forKey: "complete")
+        CATransaction.commit()
+        hideTarget()
+    }
+
     // MARK: Captions
 
     /// A caption capsule in the lower part of the screen; gone after `duration` if one is given.
