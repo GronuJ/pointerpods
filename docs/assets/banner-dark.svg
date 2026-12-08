@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#FF3B30" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FF3B30" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="360" rx="24" fill="#121316"/>
+  <g transform="translate(362 180)">
+    <circle r="62" fill="url(#glow)"/>
+    <circle r="92" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="5"/>
+    <path d="M 0 -92 A 92 92 0 0 1 79.67 46" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round"/>
+    <circle r="27" fill="#FF3B30" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+  </g>
+  <text x="522" y="178" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif"
+        font-size="76" font-weight="600" letter-spacing="-1.5" fill="#FFFFFF">PointerPods</text>
+  <text x="524" y="232" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif"
+        font-size="28" font-weight="400" fill="#9A9AA0">Your AirPods are the laser pointer.</text>
+</svg>

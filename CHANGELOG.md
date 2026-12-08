@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New look, "Graphite & Laser" (docs/DESIGN.md): a cleaner dot, a calibration ring that fills
+  while you hold still, graphite caption capsules with a step counter, a ring-and-dot menu-bar
+  icon, a new app icon, and a README banner in the same style
 - Smoother dot: drawn at the display's refresh rate and interpolated between motion samples,
   so Bluetooth bursts no longer make it stop and jump
 - Simpler menu: Sensitivity, Smoothing, Invert, Dot Size and Color, Swap Flicks, the slide

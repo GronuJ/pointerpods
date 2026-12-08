@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             source.recenter()
             if showTip && !isCalibrated {
                 let what = mode == .hand ? "the AirPod in your hand" : "your head"
-                overlay.showMessage("Tip: press ⌃⌥K to calibrate for \(what)", for: 4)
+                overlay.showMessage("Press ⌃⌥K to calibrate for \(what)", lead: "Tip", for: 4)
             }
             // The slideshow may start (or move to another screen) after the pointer is switched on.
             screenCheckTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -203,12 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatusIcon() {
-        let name = visible ? "airpodspro.chargingcase.wireless.fill" : "airpodspro"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "PointerPods")
-            ?? NSImage(systemSymbolName: visible ? "circle.fill" : "circle", accessibilityDescription: "PointerPods")
-        image?.isTemplate = true
-        statusItem.button?.image = image
-        statusItem.button?.title = image == nil ? "PP" : ""
+        statusItem.button?.image = Theme.menuBarIcon(active: visible)
     }
 
     // MARK: - Slides
@@ -294,8 +289,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showCalibrationStep(_ session: CalibrationSession) {
         let target = session.step.target
         overlay.showTarget(at: PointerMapper.point(x: target.x, y: target.y, in: overlay.bounds))
-        overlay.showMessage("\(session.stepNumber)/\(session.steps.count)  "
-            + "\(session.step.instruction(handHeld: session.handHeld))  ·  ⌃⌥P cancels")
+        let cancel = session.stepNumber == 1 ? "  ·  ⌃⌥P cancels" : ""
+        overlay.showMessage(session.step.instruction(handHeld: session.handHeld) + cancel,
+                            lead: "\(session.stepNumber) / \(session.steps.count)")
     }
 
     private func handleCalibration(_ sample: MotionSample) {
@@ -305,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         calibration = session
         switch event {
         case .none:
-            break
+            overlay.setTargetProgress(session.holdProgress)
         case let .advanced(_, recenter):
             if recenter { source.recenter() }
             NSSound(named: "Tink")?.play()
@@ -320,12 +316,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.hideTarget()
             NSSound(named: "Glass")?.play()
             let aim = mode == .hand ? "Point at the middle" : "Look at the middle"
-            overlay.showMessage("Calibrated ✓  \(aim) and press ⌃⌥C to recenter any time", for: 4)
+            overlay.showMessage("\(aim) and press ⌃⌥C to recenter any time", lead: "Calibrated", for: 4)
         case let .failed(message):
             calibration = nil
             overlay.hideTarget()
             NSSound(named: "Basso")?.play()
-            overlay.showMessage("\(message). Press ⌃⌥K to try again", for: 5)
+            overlay.showMessage("\(message). Press ⌃⌥K to try again", lead: "Calibration", for: 5)
         }
     }
 

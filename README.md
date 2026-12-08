@@ -1,50 +1,45 @@
 <div align="center">
 
-# PointerPods
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img alt="PointerPods — Your AirPods are the laser pointer." src="docs/assets/banner-light.svg" width="100%">
+</picture>
 
-**Your AirPods are the laser pointer.**
+Point at your slides by turning your head, or hold one AirPod like a laser pointer.<br>
+Squeeze the stem to change slides. No receiver, no dongle, no extra hardware.
 
-Point at your slides by turning your head — or by holding one AirPod in your hand like a
-laser pointer. Squeeze the stem to change slides. No receiver, no dongle, no extra hardware.
-
-[![CI](https://github.com/GronuJ/pointerpods/actions/workflows/ci.yml/badge.svg)](https://github.com/GronuJ/pointerpods/actions/workflows/ci.yml)
-![macOS 14+](https://img.shields.io/badge/macOS-14%20and%20later-black)
-![Swift](https://img.shields.io/badge/Swift-5.9-F05138)
-[![License](https://img.shields.io/badge/license-proprietary-blue)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/GronuJ/pointerpods/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121316&color=2A2C31)](https://github.com/GronuJ/pointerpods/actions/workflows/ci.yml)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-FF3B30?style=flat-square&labelColor=121316)
+![Swift 5.9](https://img.shields.io/badge/Swift-5.9-2A2C31?style=flat-square&labelColor=121316)
+[![License](https://img.shields.io/badge/license-proprietary-2A2C31?style=flat-square&labelColor=121316)](LICENSE)
 
 </div>
 
----
-
-PointerPods is a tiny menu-bar app for macOS. It reads head tracking through Apple's own
+PointerPods is a small menu-bar app for macOS. It reads head tracking through Apple's own
 `CMHeadphoneMotionManager` and draws a laser dot in a transparent, click-through window above
-everything — including a PowerPoint slideshow. Inspired by
+everything, including a PowerPoint slideshow. Inspired by
 [MousePods](https://github.com/starman-tech/mousepods), which does the same on Linux by talking
 to the AirPods' Bluetooth protocol directly. On a Mac, Apple's APIs are enough.
 
-**Privacy first:** PointerPods has no network access, no analytics, no account, and no
-telemetry. Your motion data never leaves your Mac.
+Nothing leaves your Mac: no network access, no analytics, no account.
 
-## Why PointerPods?
-
-- **You already carry it.** The clicker is in a drawer. Your AirPods are in your ears.
-- **Works with what you have.** AirPods Pro (all generations), AirPods 3 and 4, AirPods Max,
-  and Beats with head tracking.
-- **Nothing to set up on the presentation side.** The dot floats above Keynote, PDFs,
-  spreadsheets — anything on screen. Slide control works with PowerPoint out of the box.
-- **Set it up once.** Calibration is saved; your next talk needs zero preparation.
+<p align="center">
+  <img alt="The laser dot on a slide, with a calibration target and a caption" src="docs/assets/overlay.svg" width="720">
+</p>
 
 ## Features
 
-| | |
-|---|---|
-| 🎯 **Laser dot** | A red dot drawn at your screen's refresh rate (up to 120 Hz), smoothly interpolated between AirPods motion samples |
-| 🧠 **Head mode** | Look where the dot should go — calibrated to your AirPods and your screen |
-| ✋ **Hand mode** | Hold one AirPod like a laser pointer and point with your whole arm; corner calibration corrects perspective |
-| ⏭️ **Slide control** | Squeeze the stem: once = next slide, twice = back. In hand mode: double-tap or flick your wrist |
-| 🖥️ **Display aware** | Automatically follows the screen with the PowerPoint slideshow — great with Presenter View |
-| ⚡ **Auto-show** | The dot appears when a slideshow starts and hides when it ends |
-| 🔐 **Private** | No network, no analytics, nothing leaves your Mac |
+- **Laser dot.** Drawn at your screen's refresh rate (up to 120 Hz) and interpolated smoothly
+  between motion samples.
+- **Head mode.** Look where the dot should go, calibrated to your AirPods and your screen.
+- **Hand mode.** Hold one AirPod like a laser pointer and point with your whole arm. A corner
+  calibration corrects the perspective.
+- **Slide control.** Squeeze the stem once for the next slide, twice to go back. In hand mode,
+  double-tap the AirPod or flick your wrist.
+- **Follows the slideshow.** The dot appears when a PowerPoint slideshow starts, on the screen
+  it runs on, and goes when it ends.
+- **Works with what you have.** AirPods Pro (all generations), AirPods 3 and 4, AirPods Max,
+  and Beats with head tracking.
 
 ## Quick start
 
@@ -186,6 +181,11 @@ PointerPods is free. If it saved you from digging out a clicker, consider
 [sponsoring the project](https://github.com/sponsors/GronuJ) — it helps with notarized
 builds and future hardware testing. Bug reports and feature requests go to
 [Issues](https://github.com/GronuJ/pointerpods/issues).
+
+## Design
+
+One look for the app, the icon and this repo: graphite, white, and the laser red as the only
+accent, with a dot inside a hairline ring as the motif. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Development
 

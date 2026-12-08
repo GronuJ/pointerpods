@@ -30,15 +30,15 @@ public struct CalibrationSession: Sendable {
         public func instruction(handHeld: Bool) -> String {
             switch self {
             case .center:
-                return handHeld ? "Point at the ring in the middle with your whole arm, like a laser pointer, and hold still"
-                                : "Look at the ring in the middle and hold still"
-            case .right: return "Now look at the ring on the right and hold still"
-            case .left: return "Now the ring on the left"
-            case .top: return "Now the ring at the top"
+                return handHeld ? "Point your arm at the middle, like a laser pointer, and hold still"
+                                : "Look at the middle and hold still"
+            case .right: return "Now look at the ring on the right"
+            case .left: return "The ring on the left"
+            case .top: return "The ring at the top"
             case .bottom: return "And the ring at the bottom"
-            case .topLeft: return "Now point at the top-left corner and hold still"
-            case .topRight: return "Now the top-right corner"
-            case .bottomRight: return "Now the bottom-right corner"
+            case .topLeft: return "Now the top-left corner"
+            case .topRight: return "The top-right corner"
+            case .bottomRight: return "The bottom-right corner"
             case .bottomLeft: return "And the bottom-left corner"
             }
         }
@@ -83,6 +83,10 @@ public struct CalibrationSession: Sendable {
     /// 1-based, for "2/5".
     public var stepNumber: Int { index + 1 }
 
+    /// How far the current step is towards being captured, 0…1: it fills while you hold still
+    /// and drops back to 0 when you move. For drawing a progress ring around the target.
+    public private(set) var holdProgress = 0.0
+
     public init(handHeld: Bool = false) {
         self.handHeld = handHeld
         steps = handHeld ? [.center, .topLeft, .topRight, .bottomRight, .bottomLeft]
@@ -99,9 +103,14 @@ public struct CalibrationSession: Sendable {
         guard speed < Self.stillSpeed else {
             stillSince = nil
             window.removeAll()
+            holdProgress = 0
             return .none
         }
         if stillSince == nil { stillSince = time }
+        if let stepStart, let stillSince {
+            // Full only on capture: a held pose that isn't steady enough stops just short.
+            holdProgress = min(0.97, (time - stillSince) / Self.holdTime, (time - stepStart) / Self.minStepTime)
+        }
         window.append((time, rotation, attitude))
         window.removeAll { time - $0.time > Self.holdTime }
 
@@ -117,6 +126,7 @@ public struct CalibrationSession: Sendable {
         self.stepStart = nil
         self.stillSince = nil
         window.removeAll()
+        holdProgress = 0
 
         guard index + 1 < steps.count else { return finish() }
         let wasCenter = step == .center

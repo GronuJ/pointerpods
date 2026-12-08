@@ -28,10 +28,15 @@ private final class OverlayPanel: NSPanel {
 final class OverlayController: NSObject {
     private var panel: OverlayPanel?
     private let dot = CALayer()
-    private let ring = CAShapeLayer()
-    private let messageBox = CALayer()
-    private let messageText = CATextLayer()
-    private var messageTimer: Timer?
+    /// The calibration target: a hairline track, a progress arc that fills while you hold
+    /// still, and a small laser dot in the middle.
+    private let target = CALayer()
+    private let track = CAShapeLayer()
+    private let progressArc = CAShapeLayer()
+    private let targetDot = CALayer()
+    private let caption = CALayer()
+    private let captionText = CATextLayer()
+    private var captionTimer: Timer?
     private(set) var screen: NSScreen?
 
     private var displayLink: CADisplayLink?
@@ -47,14 +52,12 @@ final class OverlayController: NSObject {
             let panel = OverlayPanel(frame: screen.frame)
             let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
             view.wantsLayer = true
-            view.layer?.addSublayer(ring)
-            view.layer?.addSublayer(dot)
-            messageBox.addSublayer(messageText)
-            view.layer?.addSublayer(messageBox)
+            [track, progressArc, targetDot].forEach(target.addSublayer)
+            caption.addSublayer(captionText)
+            [target, dot, caption].forEach { view.layer?.addSublayer($0) }
             panel.contentView = view
             self.panel = panel
-            styleDot()
-            styleRingAndMessage()
+            style()
             // Follows the screen the panel is on, at that screen's refresh rate.
             let link = view.displayLink(target: self, selector: #selector(frame(_:)))
             link.add(to: .main, forMode: .common)
@@ -63,7 +66,7 @@ final class OverlayController: NSObject {
         displayLink?.isPaused = false
         if self.screen != screen {
             panel?.setFrame(screen.frame, display: true)
-            messageText.contentsScale = screen.backingScaleFactor
+            captionText.contentsScale = screen.backingScaleFactor
             self.screen = screen
         }
         if panel?.isVisible != true {
@@ -87,96 +90,7 @@ final class OverlayController: NSObject {
         dot.isHidden = true
     }
 
-    /// A pulsing ring for the calibration targets.
-    func showTarget(at point: CGPoint) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ring.position = point
-        ring.isHidden = false
-        CATransaction.commit()
-        if ring.animation(forKey: "pulse") == nil {
-            let pulse = CABasicAnimation(keyPath: "transform.scale")
-            pulse.fromValue = 0.75
-            pulse.toValue = 1.1
-            pulse.duration = 0.6
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            ring.add(pulse, forKey: "pulse")
-        }
-    }
-
-    func hideTarget() {
-        ring.removeAllAnimations()
-        ring.isHidden = true
-    }
-
-    /// A caption in the lower part of the screen; gone after `duration` if one is given.
-    /// Long hints (an error, the ear-detection tip) wrap instead of running off the screen.
-    func showMessage(_ text: String, for duration: TimeInterval? = nil) {
-        messageTimer?.invalidate()
-        let font = NSFont.systemFont(ofSize: 22, weight: .medium)
-        let style: [NSAttributedString.Key: Any] = [.font: font]
-        let padding = CGSize(width: 28, height: 16)
-        let maxWidth = max(320, bounds.width * 0.78)
-        let unconstrained = (text as NSString).size(withAttributes: style)
-        let textRect = (text as NSString).boundingRect(
-            with: NSSize(width: min(ceil(unconstrained.width), maxWidth), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin], attributes: style, context: nil)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        messageText.string = text
-        messageText.font = font
-        messageText.fontSize = font.pointSize
-        messageText.frame = CGRect(x: padding.width, y: padding.height,
-                                   width: ceil(textRect.width) + 2, height: ceil(textRect.height))
-        messageBox.bounds = CGRect(x: 0, y: 0, width: ceil(textRect.width) + 2 + 2 * padding.width,
-                                   height: ceil(textRect.height) + 2 * padding.height)
-        messageBox.position = CGPoint(x: bounds.midX, y: bounds.height * 0.3)
-        messageBox.isHidden = false
-        CATransaction.commit()
-        let fadeIn = CABasicAnimation(keyPath: "opacity")
-        fadeIn.fromValue = 0
-        fadeIn.toValue = 1
-        fadeIn.duration = 0.2
-        messageBox.add(fadeIn, forKey: "fadeIn")
-        if let duration {
-            messageTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.hideMessage() }
-            }
-        }
-    }
-
-    func hideMessage() {
-        messageTimer?.invalidate()
-        messageTimer = nil
-        messageBox.isHidden = true
-    }
-
-    private func styleRingAndMessage() {
-        let r: CGFloat = 30
-        ring.bounds = CGRect(x: 0, y: 0, width: 2 * r, height: 2 * r)
-        ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: 3, dy: 3), transform: nil)
-        ring.fillColor = NSColor.systemRed.withAlphaComponent(0.25).cgColor
-        ring.strokeColor = NSColor.white.cgColor
-        ring.lineWidth = 5
-        ring.shadowColor = NSColor.black.cgColor
-        ring.shadowOpacity = 0.6
-        ring.shadowRadius = 4
-        ring.shadowOffset = .zero
-        ring.isHidden = true
-
-        messageBox.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
-        messageBox.cornerRadius = 18
-        messageBox.shadowColor = NSColor.black.cgColor
-        messageBox.shadowOpacity = 0.35
-        messageBox.shadowRadius = 24
-        messageBox.shadowOffset = CGSize(width: 0, height: 6)
-        messageBox.isHidden = true
-        messageText.foregroundColor = NSColor.white.cgColor
-        messageText.alignmentMode = .center
-        messageText.isWrapped = true
-        messageText.contentsScale = screen?.backingScaleFactor ?? 2
-    }
+    // MARK: Dot
 
     /// Puts the dot at `point` right away. Called every display frame, so no animation is needed.
     func move(to point: CGPoint) {
@@ -186,30 +100,176 @@ final class OverlayController: NSObject {
         dot.position = point
         dot.isHidden = false
         CATransaction.commit()
-        if appearing {  // a little pop when the dot comes back on screen
-            let pop = CABasicAnimation(keyPath: "transform.scale")
-            pop.fromValue = 0.4
-            pop.toValue = 1
-            pop.duration = 0.22
-            pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            dot.add(pop, forKey: "pop")
+        if appearing {  // a short grow-in when the dot comes on screen
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 0.3
+            grow.toValue = 1
+            grow.duration = 0.25
+            grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            dot.add(grow, forKey: "grow")
         }
     }
 
-    private func styleDot() {
-        let d: CGFloat = 22
-        let c = NSColor(srgbRed: 1.0, green: 0.12, blue: 0.1, alpha: 1).cgColor
+    // MARK: Calibration target
+
+    /// Shows the target at `point`. A new position draws the target in afresh.
+    func showTarget(at point: CGPoint) {
+        let moved = target.isHidden || target.position != point
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        target.position = point
+        target.isHidden = false
+        progressArc.strokeEnd = 0
+        CATransaction.commit()
+        guard moved else { return }
+        let grow = CABasicAnimation(keyPath: "transform.scale")
+        grow.fromValue = 0.5
+        grow.toValue = 1
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        let appear = CAAnimationGroup()
+        appear.animations = [grow, fade]
+        appear.duration = 0.3
+        appear.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+        target.add(appear, forKey: "appear")
+    }
+
+    /// Fills the ring around the target, 0…1.
+    func setTargetProgress(_ progress: Double) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.08)
+        progressArc.strokeEnd = CGFloat(min(max(progress, 0), 1))
+        CATransaction.commit()
+    }
+
+    func hideTarget() {
+        target.removeAllAnimations()
+        target.isHidden = true
+    }
+
+    // MARK: Captions
+
+    /// A caption capsule in the lower part of the screen; gone after `duration` if one is given.
+    /// `lead` is shown first in a quieter colour, such as a step counter ("2 / 5").
+    func showMessage(_ text: String, lead: String? = nil, for duration: TimeInterval? = nil) {
+        captionTimer?.invalidate()
+        let font = Theme.captionFont()
+        let string = NSMutableAttributedString()
+        if let lead {
+            string.append(NSAttributedString(string: lead + "   ", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .semibold),
+                .foregroundColor: Theme.muted,
+            ]))
+        }
+        string.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: Theme.ink]))
+        let padding = CGSize(width: 26, height: 13)
+        let maxWidth = max(320, bounds.width * 0.7)
+        let textRect = string.boundingRect(with: NSSize(width: maxWidth, height: .greatestFiniteMagnitude),
+                                           options: [.usesLineFragmentOrigin])
+        let textSize = CGSize(width: ceil(textRect.width) + 2, height: ceil(textRect.height))
+        let boxHeight = textSize.height + 2 * padding.height
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        captionText.string = string
+        captionText.frame = CGRect(origin: CGPoint(x: padding.width, y: padding.height), size: textSize)
+        caption.bounds = CGRect(x: 0, y: 0, width: textSize.width + 2 * padding.width, height: boxHeight)
+        // A capsule for one line, a rounded card when it wraps.
+        caption.cornerRadius = min(boxHeight / 2, 22)
+        caption.position = CGPoint(x: bounds.midX, y: bounds.height * 0.24)
+        caption.isHidden = false
+        caption.opacity = 1
+        CATransaction.commit()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.2
+        caption.add(fade, forKey: "fade")
+        if let duration {
+            captionTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fadeOutMessage() }
+            }
+        }
+    }
+
+    func hideMessage() {
+        captionTimer?.invalidate()
+        captionTimer = nil
+        caption.removeAllAnimations()
+        caption.isHidden = true
+    }
+
+    private func fadeOutMessage() {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.3)
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                if self?.caption.opacity == 0 { self?.caption.isHidden = true }
+            }
+        }
+        caption.opacity = 0
+        CATransaction.commit()
+    }
+
+    // MARK: Style
+
+    private func style() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        // The laser dot: a red core with a soft glow and a faint rim, so it reads on red slides too.
+        let d = Theme.dotDiameter
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
         dot.cornerRadius = d / 2
-        dot.backgroundColor = c
-        dot.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
-        dot.borderWidth = max(1, d / 14)
-        dot.shadowColor = c
+        dot.backgroundColor = Theme.laser.cgColor
+        dot.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor
+        dot.borderWidth = 1
+        dot.shadowColor = Theme.laser.cgColor
         dot.shadowOpacity = 0.9
-        dot.shadowRadius = d * 0.6
+        dot.shadowRadius = 10
         dot.shadowOffset = .zero
+
+        // The calibration target.
+        let r = Theme.targetRadius
+        let box = CGRect(x: 0, y: 0, width: 2 * r, height: 2 * r)
+        target.bounds = box
+        target.isHidden = true
+        let circle = CGMutablePath()
+        // Starts at the top and runs clockwise, like a clock hand.
+        circle.addArc(center: CGPoint(x: r, y: r), radius: r - Theme.ringWidth / 2,
+                      startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+        for layer in [track, progressArc] {
+            layer.frame = box
+            layer.path = circle
+            layer.fillColor = nil
+            layer.lineWidth = Theme.ringWidth
+            layer.lineCap = .round
+            layer.shadowColor = NSColor.black.cgColor
+            layer.shadowOpacity = 0.35
+            layer.shadowRadius = 3
+            layer.shadowOffset = .zero
+        }
+        track.strokeColor = Theme.hairline.cgColor
+        progressArc.strokeColor = Theme.ink.cgColor
+        progressArc.strokeEnd = 0
+        let td: CGFloat = 8
+        targetDot.frame = CGRect(x: r - td / 2, y: r - td / 2, width: td, height: td)
+        targetDot.cornerRadius = td / 2
+        targetDot.backgroundColor = Theme.laser.cgColor
+
+        // Captions: a graphite capsule with a hairline edge.
+        caption.backgroundColor = Theme.graphite.withAlphaComponent(0.86).cgColor
+        caption.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
+        caption.borderWidth = 1
+        caption.shadowColor = NSColor.black.cgColor
+        caption.shadowOpacity = 0.3
+        caption.shadowRadius = 20
+        caption.shadowOffset = CGSize(width: 0, height: -4)
+        caption.isHidden = true
+        captionText.alignmentMode = .center
+        captionText.isWrapped = true
+        captionText.contentsScale = screen?.backingScaleFactor ?? 2
+
         CATransaction.commit()
     }
 }

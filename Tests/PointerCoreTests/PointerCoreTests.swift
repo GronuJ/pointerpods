@@ -154,6 +154,21 @@ final class CalibrationSessionTests: XCTestCase {
         XCTAssertEqual(session.step, .right)
     }
 
+    func testHoldProgressFillsWhileStillAndResetsOnMove() {
+        var session = CalibrationSession()
+        var t = 0.0
+        var last = 0.0
+        for _ in 0..<40 {  // 0.8 s still: fills steadily but isn't captured yet (min step time 1 s)
+            XCTAssertEqual(session.feed(rotation: .zero, speed: 0.02, time: t), .none)
+            XCTAssertGreaterThanOrEqual(session.holdProgress, last)
+            last = session.holdProgress
+            t += 0.02
+        }
+        XCTAssertEqual(last, 0.78, accuracy: 0.03)
+        _ = session.feed(rotation: .zero, speed: 1, time: t)
+        XCTAssertEqual(session.holdProgress, 0)
+    }
+
     func testMovingHeadIsNotCaptured() {
         var session = CalibrationSession()
         for i in 0..<200 {
