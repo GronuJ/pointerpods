@@ -62,6 +62,11 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
     private var lastSampleTime = Date.distantPast
     private var watchdog: Timer?
     private var restartsWithoutMotion = 0
+    /// CMHeadphoneMotionManager reports "disconnected" and "connected" whenever the updates are
+    /// stopped and started, even with no AirPods there. Those aren't real changes, so connection
+    /// events are ignored for a moment after a restart, and only changes are passed on.
+    private var restartQuietUntil = Date.distantPast
+    private var reportedConnected: Bool?
 
     /// Restart the updates after this long without a sample (s).
     static let silenceLimit: TimeInterval = 5
@@ -85,6 +90,7 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         onStatus?("Waiting for AirPods…")
         lastSampleTime = Date()
         restartsWithoutMotion = 0
+        restartQuietUntil = Date().addingTimeInterval(1)
         startUpdates()
         watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkForSilence() }
@@ -96,6 +102,7 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         running = false
         watchdog?.invalidate()
         watchdog = nil
+        restartQuietUntil = Date().addingTimeInterval(1)
         manager.stopDeviceMotionUpdates()
     }
 
@@ -114,6 +121,7 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         if restartsWithoutMotion == 0 { Log.write("no AirPods motion for \(Int(Self.silenceLimit)) s: restarting motion updates") }
         restartsWithoutMotion += 1
         lastSampleTime = Date()
+        restartQuietUntil = Date().addingTimeInterval(1)
         manager.stopDeviceMotionUpdates()
         startUpdates()
     }
@@ -129,6 +137,8 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
         }
         guard let motion else { return }
         lastSampleTime = Date()
+        // Motion is the proof: a connect hidden by a restart's quiet time shows up here.
+        if reportedConnected != true { connectionChanged(true) }
         if restartsWithoutMotion > 0 {
             Log.write("AirPods motion back after \(restartsWithoutMotion) restarts")
             restartsWithoutMotion = 0
@@ -178,28 +188,36 @@ final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMotionMana
 
     nonisolated func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                Log.write("AirPods motion connected")
-                // After a dropout the AirPod may be held differently: start again from the middle.
-                if self.reference != nil {
-                    self.reference = nil
-                    self.deviceChangePending = true
-                }
-                self.onStatus?("AirPods connected")
-                self.onConnectionChange?(true)
-            }
+            MainActor.assumeIsolated { self?.connectionEvent(true) }
         }
     }
 
     nonisolated func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) {
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                Log.write("AirPods motion disconnected")
-                self?.onStatus?("AirPods disconnected")
-                self?.onConnectionChange?(false)
-            }
+            MainActor.assumeIsolated { self?.connectionEvent(false) }
         }
+    }
+
+    private func connectionEvent(_ connected: Bool) {
+        guard Date() >= restartQuietUntil, connected != reportedConnected else { return }
+        connectionChanged(connected)
+    }
+
+    private func connectionChanged(_ connected: Bool) {
+        reportedConnected = connected
+        if connected {
+            Log.write("AirPods motion connected")
+            // After a dropout the AirPod may be held differently: start again from the middle.
+            if reference != nil {
+                reference = nil
+                deviceChangePending = true
+            }
+            onStatus?("AirPods connected")
+        } else {
+            Log.write("AirPods motion disconnected")
+            onStatus?("AirPods disconnected")
+        }
+        onConnectionChange?(connected)
     }
 }
 
