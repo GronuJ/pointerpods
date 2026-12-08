@@ -6,8 +6,9 @@ import Foundation
 /// or three at once, then nothing for 40–60 ms. Moving the dot whenever a sample arrives makes it
 /// stop and jump. Instead, samples are kept with their sensor time, and each frame shows where the
 /// dot was a little while ago, interpolated smoothly between samples (Catmull-Rom). That "little
-/// while" follows how late samples arrive: it grows at once when they come later and shrinks slowly
-/// when they're on time again, so playback almost never runs out of samples.
+/// while" follows how late samples arrive: it grows at once when they come later and shrinks
+/// when they're on time again. It is capped low, so the dot stays responsive; when a gap is longer
+/// than that, the dot carries on along its last direction for a few frames instead of stopping.
 public struct DotPlayback: Sendable {
     public struct Point: Equatable, Sendable {
         public var x, y: Double
@@ -19,8 +20,11 @@ public struct DotPlayback: Sendable {
     public private(set) var delay: Double
     /// Slack on top of the lateness, in seconds.
     public var margin: Double
-    /// The delay never goes beyond this, so a stalled connection can't make the dot lag (s).
+    /// The delay never goes beyond this, so the dot can't lag far behind the hand (s).
     public var maxDelay: Double
+    /// Past the newest sample, the dot carries on along its last direction for up to this long,
+    /// then stops (s). Bridges gaps longer than the delay without a visible stop.
+    public var maxExtrapolation: Double
     /// How fast the delay shrinks back when samples arrive on time again (time constant, s).
     public var relax: Double
 
@@ -30,9 +34,11 @@ public struct DotPlayback: Sendable {
     /// the sensor's clock and the frame clock. Only the lateness on top of it is jitter.
     public private(set) var clockOffset: Double?
 
-    public init(margin: Double = 0.008, maxDelay: Double = 0.12, relax: Double = 3) {
+    public init(margin: Double = 0.008, maxDelay: Double = 0.05, maxExtrapolation: Double = 0.03,
+                relax: Double = 1.5) {
         self.margin = margin
         self.maxDelay = maxDelay
+        self.maxExtrapolation = maxExtrapolation
         self.relax = relax
         self.delay = 0.03
     }
@@ -69,10 +75,10 @@ public struct DotPlayback: Sendable {
     /// The sensor time shown at `now`.
     private func renderTime(at now: Double) -> Double { now - (clockOffset ?? 0) - delay }
 
-    /// True if a frame at `now` has run past the newest sample and shows it standing still.
+    /// True if a frame at `now` has run so far past the newest sample that the dot stands still.
     public func isHolding(at now: Double) -> Bool {
         guard let last = samples.last else { return false }
-        return renderTime(at: now) > last.time
+        return renderTime(at: now) > last.time + maxExtrapolation
     }
 
     /// Where to draw the dot for a frame at `now` (same clock as `arrival`), or nil if there are
@@ -81,7 +87,14 @@ public struct DotPlayback: Sendable {
         guard let first = samples.first, let last = samples.last else { return nil }
         let t = renderTime(at: now)
         if t <= first.time { return first.point }
-        if t >= last.time { return last.point }
+        if t >= last.time {
+            // Carry on along the last direction for a moment, then stop.
+            guard samples.count >= 2 else { return last.point }
+            let previous = samples[samples.count - 2]
+            let ahead = min(t - last.time, maxExtrapolation) / (last.time - previous.time)
+            return Point(last.point.x + (last.point.x - previous.point.x) * ahead,
+                         last.point.y + (last.point.y - previous.point.y) * ahead)
+        }
         // The last sample at or before t.
         var i = samples.count - 2
         while i > 0, samples[i].time > t { i -= 1 }

@@ -10,7 +10,7 @@ final class DotPlaybackTests: XCTestCase {
     /// three every 60 ms. Drawn at 120 Hz, the dot must still move the same amount every frame:
     /// no stops, no jumps.
     func testBurstySamplesPlayBackAsSteadyMotion() {
-        var playback = DotPlayback()
+        var playback = DotPlayback(maxDelay: 0.12)
         let speed = 600.0  // points per second
         var steps: [Double] = []
         var lastX: Double?
@@ -61,10 +61,39 @@ final class DotPlaybackTests: XCTestCase {
         }
     }
 
-    func testHoldsTheNewestSampleWhenSamplesStop() {
+    /// When samples stop, the dot carries on along its last direction for `maxExtrapolation`
+    /// (30 ms at 50 pt per 20 ms = 75 pt), then stands still.
+    func testCarriesOnBrieflyThenHoldsWhenSamplesStop() {
         var playback = DotPlayback()
-        for i in 0..<10 { playback.push(.init(Double(i), 0), time: Double(i) * 0.02, arrival: Double(i) * 0.02 + 0.01) }
-        XCTAssertEqual(playback.position(at: 5), .init(9, 0))
+        for i in 0..<10 { playback.push(.init(Double(i) * 50, 0), time: Double(i) * 0.02, arrival: Double(i) * 0.02 + 0.01) }
+        XCTAssertEqual(playback.position(at: 5)!.x, 450 + 75, accuracy: 1e-9)
+        XCTAssertTrue(playback.isHolding(at: 5))
+    }
+
+    /// Gaps a bit longer than the capped delay (pairs of samples every 40 ms, plus the odd 70 ms
+    /// gap) keep moving: the short carry-on bridges them, so no frame stands still.
+    func testGapsBeyondTheCapAreBridged() {
+        var playback = DotPlayback()
+        var arrivals: [Double] = []
+        var t = 0.0, a = 0.0
+        for i in 0..<150 {
+            if i % 2 == 0 { a = t + 0.025 + (i % 30 == 0 ? 0.03 : 0) }
+            arrivals.append(max(a, t + 0.005))
+            t += 0.02
+        }
+        var next = 0, held = 0
+        var frame = 0.5
+        while frame < 2.8 {
+            while next < arrivals.count, arrivals[next] <= frame {
+                let st = Double(next) * 0.02
+                playback.push(.init(st * 300, 0), time: st, arrival: arrivals[next])
+                next += 1
+            }
+            if playback.isHolding(at: frame) { held += 1 }
+            frame += 1.0 / 120
+        }
+        XCTAssertLessThanOrEqual(playback.delay, 0.05)
+        XCTAssertEqual(held, 0)
     }
 
     /// With samples every 20 ms, the newest one is 20 ms older than its lateness when the next
@@ -87,9 +116,9 @@ final class DotPlaybackTests: XCTestCase {
     }
 
     func testDelayIsCapped() {
-        var playback = DotPlayback(maxDelay: 0.12)
+        var playback = DotPlayback(maxDelay: 0.05)
         playback.push(.init(0, 0), time: 0, arrival: 0.01)
         playback.push(.init(0, 0), time: 0.02, arrival: 2)  // after a long stall
-        XCTAssertEqual(playback.delay, 0.12)
+        XCTAssertEqual(playback.delay, 0.05)
     }
 }

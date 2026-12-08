@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Snappier dot: it trails the motion by at most 50 ms (was 120 ms), and bridges longer
+  Bluetooth gaps by carrying on along its last direction for up to 30 ms
 - New look, "Graphite & Laser" (docs/DESIGN.md): a cleaner dot, a calibration ring that fills
   while you hold still, graphite caption capsules with a step counter, a ring-and-dot menu-bar
   icon, a new app icon, and a README banner in the same style
