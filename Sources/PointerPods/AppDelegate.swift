@@ -102,8 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func recenter() {
         guard calibration == nil else { return }
         if let accuracy {
-            guard !accuracy.started else { return }
-            accuracy.start()
+            if accuracy.started { accuracy.togglePause() } else { accuracy.start() }
             showAccuracyTarget(accuracy)
             return
         }
@@ -341,10 +340,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Accuracy test
 
-    private func startAccuracyTest() {
-        guard recorder == nil, let test = try? AccuracyTest() else { return }
+    private func startAccuracyTest(_ targets: [AccuracyTest.Target]) {
+        guard recorder == nil else { return }
         calibration = nil
         if !visible { setVisible(true, showTip: false) }
+        guard let test = try? AccuracyTest(targets: targets, beam: mode == .hand ? handBeam : nil, screen: overlay.bounds.size)
+        else { return }
         accuracy = test
         overlay.hideDot()
         showAccuracyTarget(test)
@@ -352,9 +353,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showAccuracyTarget(_ test: AccuracyTest) {
         overlay.showTarget(at: PointerMapper.point(x: test.target.x, y: test.target.y, in: overlay.bounds))
-        overlay.showMessage(test.started ? "Point at the ring and hold still"
-                                : "Point at the ring in the middle, then press ⌃⌥C to start  ·  ⌃⌥P cancels",
-                            lead: "\(test.index + 1) / \(AccuracyTest.targets.count)")
+        let text = if !test.started { "Point at the ring in the middle, then press ⌃⌥C to start  ·  ⌃⌥P cancels" }
+            else if test.paused { "Paused. Rest your arm, then point at the ring and press ⌃⌥C" }
+            else { "Point at the ring and hold still  ·  ⌃⌥C pauses" }
+        overlay.showMessage(text, lead: "\(test.index + 1) / \(test.targets.count)")
     }
 
     private func handleAccuracyTest(_ sample: MotionSample) {
@@ -573,9 +575,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.isEnabled = recorder == nil
             sub.addItem(item)
         }
-        let test = ClosureMenuItem(title: "4. Pointing Accuracy") { [weak self] in self?.startAccuracyTest() }
-        test.isEnabled = recorder == nil
-        sub.addItem(test)
+        for (title, targets) in [("4. Pointing Accuracy (18 rings)", AccuracyTest.short),
+                                 ("5. Pointing Accuracy (50 rings)", AccuracyTest.long())] {
+            let test = ClosureMenuItem(title: title) { [weak self] in self?.startAccuracyTest(targets) }
+            test.isEnabled = recorder == nil
+            sub.addItem(test)
+        }
         sub.addItem(.separator())
         sub.addItem(ClosureMenuItem(title: "Show Recordings in Finder") {
             try? FileManager.default.createDirectory(at: GestureRecorder.folder, withIntermediateDirectories: true)
