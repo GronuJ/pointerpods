@@ -9,7 +9,7 @@ It should feel like a precise instrument: dark, quiet, and with one bright point
 
 | Token | Value | Used for |
 |---|---|---|
-| Laser | `#FF3B30` | The dot, and nothing else. The only accent colour |
+| Laser | `#3E9BFF` | The dot, and nothing else. The only accent colour |
 | Graphite | `#121316` | Captions, the icon, banners |
 | Graphite light | `#2A2C31` | The top of the icon's gradient, badges |
 | Ink | `#FFFFFF` | Text and the progress arc on graphite |
@@ -27,7 +27,9 @@ The tokens live in code in `Sources/PointerPods/Theme.swift`.
 
 - The **calibration target** is the motif at work: the ring's white arc fills clockwise from
   the top while you hold still, and the step is taken when it closes.
-- The **app icon** shows the same ring with a part-filled arc around the glowing dot.
+- The **app icon** is an earbud that reads as the letter P: a round head, a stem, and the dot
+  filling the P's eye. It has no glow and no dark gap around the dot, which made it look like a
+  camera eye. The README banners use the same P.
 - The **menu-bar icon** is the ring alone while the pointer is off, and the ring with the dot
   while it is on.
 

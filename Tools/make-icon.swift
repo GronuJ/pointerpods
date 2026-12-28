@@ -1,6 +1,6 @@
 // Generates the 1024×1024 master PNG for the PointerPods app icon in the "Graphite & Laser"
-// style (docs/DESIGN.md): a graphite squircle on the macOS icon grid, one hairline ring, and
-// the laser dot in the middle.
+// style (docs/DESIGN.md): a graphite squircle on the macOS icon grid, and an earbud that
+// reads as the letter P, with the laser dot filling the P's eye.
 // Run from the repo root:  swift Tools/make-icon.swift
 // (Tools/make-icon.sh wraps this and builds the .icns with sips + iconutil.)
 import AppKit
@@ -16,7 +16,7 @@ guard let context = NSGraphicsContext(bitmapImageRep: rep) else { fatalError("no
 NSGraphicsContext.current = context
 
 // The macOS icon grid: an 824 pt squircle centred in the 1024 canvas, with a soft drop shadow.
-let laser = NSColor(srgbRed: 1.0, green: 0.231, blue: 0.188, alpha: 1)   // #FF3B30
+let laser = NSColor(srgbRed: 0.243, green: 0.608, blue: 1.0, alpha: 1)   // #3E9BFF
 let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
 let shape = NSBezierPath(roundedRect: tile, xRadius: 185, yRadius: 185)
 let drop = NSShadow()
@@ -36,37 +36,24 @@ NSGradient(starting: NSColor(srgbRed: 0.165, green: 0.172, blue: 0.192, alpha: 1
            ending: NSColor(srgbRed: 0.063, green: 0.067, blue: 0.078, alpha: 1))?     // #101114
     .draw(in: shape, angle: -90)
 
-let center = CGFloat(size) / 2
+// The P: a round head and a stem, the shape of an earbud. AppKit's y points up. The P stands a
+// little right of centre by its outline, because its weight is in the stem on the left.
+let head = CGPoint(x: 524, y: 587), radius: CGFloat = 190
+let left = head.x - radius, stem: CGFloat = 124
+NSColor(srgbRed: 0.957, green: 0.957, blue: 0.961, alpha: 1).setFill()   // #F4F4F5
+func circle(_ r: CGFloat) -> NSBezierPath {
+    NSBezierPath(ovalIn: CGRect(x: head.x - r, y: head.y - r, width: 2 * r, height: 2 * r))
+}
+circle(radius).fill()
+// Square off the bowl where it meets the stem.
+NSBezierPath(rect: CGRect(x: left + stem / 2, y: head.y - radius, width: radius - stem / 2, height: radius)).fill()
+NSBezierPath(roundedRect: CGRect(x: left, y: 243, width: stem, height: head.y - 243 + stem / 2),
+             xRadius: stem / 2, yRadius: stem / 2).fill()
 
-// The hairline ring.
-NSColor.white.withAlphaComponent(0.2).setStroke()
-let ring = NSBezierPath(ovalIn: CGRect(x: center - 262, y: center - 262, width: 524, height: 524))
-ring.lineWidth = 12
-ring.stroke()
-
-// A white arc on the ring: the progress arc the calibration target fills while you hold still.
-let arc = NSBezierPath()
-arc.appendArc(withCenter: CGPoint(x: center, y: center), radius: 262, startAngle: 90, endAngle: -30, clockwise: true)
-arc.lineWidth = 12
-arc.lineCapStyle = .round
-NSColor.white.withAlphaComponent(0.92).setStroke()
-arc.stroke()
-
-// The laser dot with its glow.
-let dot = NSBezierPath(ovalIn: CGRect(x: center - 84, y: center - 84, width: 168, height: 168))
-let glow = NSShadow()
-glow.shadowColor = laser.withAlphaComponent(0.85)
-glow.shadowBlurRadius = 110
-glow.shadowOffset = .zero
-NSGraphicsContext.saveGraphicsState()
-glow.set()
+// The laser dot fills the eye of the P. No glow and no dark gap around it: with those it looked
+// like a camera eye.
 laser.setFill()
-dot.fill()
-dot.fill()  // twice: a fuller glow
-NSGraphicsContext.restoreGraphicsState()
-NSColor.white.withAlphaComponent(0.35).setStroke()
-dot.lineWidth = 6
-dot.stroke()
+circle(102).fill()
 NSGraphicsContext.restoreGraphicsState()
 
 NSGraphicsContext.restoreGraphicsState()
