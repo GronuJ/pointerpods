@@ -10,7 +10,8 @@ import Foundation
 ///
 /// The calibration points at the four corners of the screen. Seen from where you stand, the
 /// screen is a trapezoid in (azimuth, elevation), not a rectangle (for example when you stand
-/// off to one side). A perspective mapping (homography) sends each corner exactly where you pointed.
+/// off to one side). A perspective mapping (homography) sends each corner exactly where you pointed,
+/// and four triangles around the middle do the same for the middle.
 ///
 /// AirPods only measure orientation, not position, so moving the hand sideways without turning
 /// it doesn't move the dot. But pointing with your arm turns the AirPod by as much as your arm.
@@ -30,10 +31,42 @@ public struct BeamCalibration: Equatable, Codable, Sendable {
         var (a, e) = Self.angles(beam: beam, attitude: attitude, reference: reference)
         a = min(max(a, angleBounds[0]), angleBounds[1])
         e = min(max(e, angleBounds[2]), angleBounds[3])
+        if let p = betweenTargets(a, e) { return p }
         let h = homography
         let w = h[6] * a + h[7] * e + h[8]
         guard abs(w) > 1e-9 else { return (0, 0) }
         return ((h[0] * a + h[1] * e + h[2]) / w, (h[3] * a + h[4] * e + h[5]) / w)
+    }
+
+    /// The corners alone fix the homography, and arms don't swing evenly: pointing at the middle
+    /// could land a fifth of the screen away from it. So the middle counts too: it and two
+    /// neighbouring corners form a triangle, and the dot moves evenly within each of the four.
+    /// Beyond the corners each triangle simply goes on. nil if the middle isn't inside the corners.
+    private func betweenTargets(_ a: Double, _ e: Double) -> (x: Double, y: Double)? {
+        let f = CalibrationSession.targetFraction
+        let targets = [(-f, f), (f, f), (f, -f), (-f, -f)]
+        let corners = targets.compactMap { angles(at: $0) }
+        guard corners.count == 4 else { return nil }
+        var best: (inside: Double, x: Double, y: Double)?
+        for i in 0..<4 {
+            let p = corners[i], q = corners[(i + 1) % 4], t = targets[i], u = targets[(i + 1) % 4]
+            let area = p.0 * q.1 - p.1 * q.0
+            // Azimuth grows to the left, so going round clockwise is positive here.
+            guard area > 1e-6 else { return nil }
+            let m = (a * q.1 - e * q.0) / area, n = (p.0 * e - p.1 * a) / area
+            if best == nil || min(m, n) > best!.inside { best = (min(m, n), m * t.0 + n * u.0, m * t.1 + n * u.1) }
+        }
+        return best.map { ($0.x, $0.y) }
+    }
+
+    /// The homography backwards: the (azimuth, elevation) that lands on a point of the screen.
+    private func angles(at p: (Double, Double)) -> (Double, Double)? {
+        let h = homography
+        let a = h[0] - p.0 * h[6], b = h[1] - p.0 * h[7], c = p.0 * h[8] - h[2]
+        let d = h[3] - p.1 * h[6], e = h[4] - p.1 * h[7], g = p.1 * h[8] - h[5]
+        let det = a * e - b * d
+        guard abs(det) > 1e-9 else { return nil }
+        return ((c * e - b * g) / det, (a * g - c * d) / det)
     }
 
     /// Builds the calibration from the AirPod's attitude while pointing at the middle and at

@@ -202,7 +202,7 @@ Tools/make-icon.sh   # regenerates Resources/AppIcon.icns
 ```
 
 To record your own gestures for tuning, open the menu with ⌥ held down and choose *Record
-Gestures*. The recordings stay on your Mac, in
+Gestures*. *Pointing Accuracy* there measures how close you get to rings all over the screen. The recordings stay on your Mac, in
 `~/Library/Application Support/PointerPods/gesture-recordings`.
 
 - `Sources/PointerCore`: pure logic. It takes the head rotation as a rotation vector in the

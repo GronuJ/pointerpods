@@ -371,6 +371,31 @@ final class BeamCalibrationTests: XCTestCase {
         }
     }
 
+    func testTheMiddleStaysTheMiddleWhenTheArmSwingsUnevenly() throws {
+        // A real calibration (3440 × 1440): the arm drops much further than it rises. The corners
+        // alone put the middle 308 points too high.
+        let center = armPose(az: 0, el: 0)
+        let poses = [(40.7, 11.2), (-36.8, 8.1), (-39.7, -28.8), (27.4, -20.7)].map { armPose(az: degrees($0.0), el: degrees($0.1)) }
+        let beam = try XCTUnwrap(BeamCalibration.calibrated(center: center, topLeft: poses[0], topRight: poses[1],
+                                                            bottomRight: poses[2], bottomLeft: poses[3], targetFraction: f))
+        let middle = beam.position(attitude: center, reference: center)
+        XCTAssertEqual(middle.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(middle.y, 0, accuracy: 1e-9)
+        for (pose, target) in zip(poses, [(-f, f), (f, f), (f, -f), (-f, -f)]) {
+            let p = beam.position(attitude: pose, reference: center)
+            XCTAssertEqual(p.x, target.0, accuracy: 1e-6)
+            XCTAssertEqual(p.y, target.1, accuracy: 1e-6)
+        }
+        // Raising the arm always raises the dot, without jumps.
+        var last = -Double.infinity
+        for el in stride(from: -35.0, through: 20, by: 0.5) {
+            let y = beam.position(attitude: armPose(az: 0, el: degrees(el)), reference: center).y
+            XCTAssertGreaterThanOrEqual(y, last - 1e-9)
+            if last.isFinite { XCTAssertLessThan(y - last, 0.05) }
+            last = y
+        }
+    }
+
     func testPointingFarOffScreenStaysOnThatSide() throws {
         let beam = try XCTUnwrap(calibrate(grip: oddGrip))
         let p = beam.position(attitude: armPose(az: degrees(-120), el: degrees(60), grip: oddGrip),
