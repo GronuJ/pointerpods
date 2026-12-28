@@ -1,33 +1,43 @@
 import Foundation
 
-/// How much the dot is smoothed. More smoothing = steadier dot, slightly more lag.
-public enum Smoothing: String, CaseIterable, Sendable {
-    case light, medium, strong
+/// How much the dot is smoothed, in five steps. More smoothing = steadier dot, slightly more lag.
+///
+/// Measured on real recordings of one hand (shake while aiming slowly / lag while aiming slowly):
+/// 1: 8.0 pt / 10 ms, 2: 6.9 / 20, 3: 6.4 / 30, 4: 6.0 / 30, 5: 5.7 / 50. No smoothing: 8.9 / 0.
+public enum Smoothing: Int, CaseIterable, Sendable {
+    case lightest = 1, light, medium, strong, strongest
 
     public var title: String {
         switch self {
-        case .light: "Light"
-        case .medium: "Medium"
-        case .strong: "Strong"
+        case .lightest: "1 · Quickest"
+        case .light: "2"
+        case .medium: "3"
+        case .strong: "4"
+        case .strongest: "5 · Steadiest"
         }
     }
 
-    /// One Euro filter cutoff when the head is still, in Hz. Lower = steadier.
-    public var minCutoff: Double {
-        switch self {
-        case .light: 2.5
-        case .medium: 1.2
-        case .strong: 0.5
+    /// The next step, starting over after the last.
+    public var next: Smoothing { Smoothing(rawValue: rawValue + 1) ?? .lightest }
+
+    /// The width of the screen the steps were measured on, in points.
+    public static let referenceWidth = 3440.0
+
+    /// - Parameter screenWidth: the same arm movement covers fewer points on a smaller screen, so
+    ///   the speeds are scaled to it. The steps then feel the same on every screen.
+    public func makeFilter(screenWidth: Double = referenceWidth) -> OneEuroFilter {
+        // Speeds below the floor (points per second) count as still. Sensor noise would
+        // otherwise keep opening the bandwidth and let the noise through.
+        let (minCutoff, beta, noiseFloor) = switch self {
+        case .lightest: (1.2, 0.02, 150.0)
+        case .light: (1.2, 0.005, 400.0)
+        case .medium: (0.8, 0.004, 600.0)
+        case .strong: (0.6, 0.002, 600.0)
+        case .strongest: (0.4, 0.001, 800.0)
         }
-    }
-
-    /// Speeds below this (in screen points per second) count as still. Sensor noise would
-    /// otherwise keep opening the bandwidth and let the noise through. 150 pt/s is a slow,
-    /// deliberate point, about 7% of the screen width per second.
-    public var noiseFloor: Double { 150 }
-
-    public func makeFilter() -> OneEuroFilter {
-        OneEuroFilter(minCutoff: minCutoff, beta: 0.02, derivativeCutoff: 1.0, noiseFloor: noiseFloor)
+        let scale = screenWidth > 0 ? screenWidth / Self.referenceWidth : 1
+        return OneEuroFilter(minCutoff: minCutoff, beta: beta / scale, derivativeCutoff: 1.0,
+                             noiseFloor: noiseFloor * scale)
     }
 }
 
