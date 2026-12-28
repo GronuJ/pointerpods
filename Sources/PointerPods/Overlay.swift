@@ -270,7 +270,7 @@ final class OverlayController: NSObject {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        // The laser dot: a red core with a soft glow and a faint rim, so it reads on red slides too.
+        // The laser dot: a blue core with a soft glow and a faint rim, so it reads on blue slides too.
         let d = Theme.dotDiameter
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
         dot.cornerRadius = d / 2

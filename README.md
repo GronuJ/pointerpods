@@ -9,7 +9,7 @@ Point at your slides by turning your head, or hold one AirPod like a laser point
 Squeeze the stem to change slides. No receiver, no dongle, no extra hardware.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/GronuJ/pointerpods/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121316&color=2A2C31)](https://github.com/GronuJ/pointerpods/actions/workflows/ci.yml)
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-FF3B30?style=flat-square&labelColor=121316)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-3E9BFF?style=flat-square&labelColor=121316)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-2A2C31?style=flat-square&labelColor=121316)
 [![License](https://img.shields.io/badge/license-proprietary-2A2C31?style=flat-square&labelColor=121316)](LICENSE)
 
@@ -184,8 +184,8 @@ builds and future hardware testing. Bug reports and feature requests go to
 
 ## Design
 
-One look for the app, the icon and this repo: graphite, white, and the laser red as the only
-accent, with a dot inside a hairline ring as the motif. See [docs/DESIGN.md](docs/DESIGN.md).
+One look for the app, the icon and this repo: graphite, white, and the laser blue as the only
+accent, with a dot inside a hairline ring as the motif and an earbud-shaped P as the logo. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Development
 

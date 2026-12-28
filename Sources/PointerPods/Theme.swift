@@ -2,11 +2,11 @@ import AppKit
 
 /// "Graphite & Laser": the one look shared by the app, its icon and the repo (docs/DESIGN.md).
 ///
-/// Graphite surfaces, white text, and a single accent: the laser red. One motif everywhere:
+/// Graphite surfaces, white text, and a single accent: the laser blue. One motif everywhere:
 /// a dot inside a hairline ring.
 enum Theme {
-    /// The laser. The only accent colour; nothing else is red.
-    static let laser = NSColor(srgbRed: 1.0, green: 0.231, blue: 0.188, alpha: 1)          // #FF3B30
+    /// The laser. The only accent colour; nothing else is blue.
+    static let laser = NSColor(srgbRed: 0.243, green: 0.608, blue: 1.0, alpha: 1)            // #3E9BFF
     /// Surfaces: captions and the icon background.
     static let graphite = NSColor(srgbRed: 0.071, green: 0.075, blue: 0.086, alpha: 1)     // #121316
     static let ink = NSColor.white
