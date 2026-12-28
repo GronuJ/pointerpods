@@ -416,7 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { return }
         lastDropoutWarning = now
         Log.write("AirPods keep dropping out: suggesting to turn off ear detection")
-        overlay.showMessage("Turn off Automatic Ear Detection: System Settings › Bluetooth › ⓘ next to your AirPods",
+        overlay.showMessage("Turn off \(EarDetection.name): System Settings › your AirPods › \(EarDetection.page)",
                             for: 7)
     }
 

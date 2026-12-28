@@ -55,8 +55,7 @@ open ~/Applications/PointerPods.app
 
 The first time you switch the pointer on, macOS asks for **Motion & Fitness** access — allow it. The
 first time you squeeze an AirPods stem during a slideshow, macOS asks whether PointerPods may
-control **PowerPoint**. Allow that too. **Bluetooth** access is only asked for if you let the
-setup turn off Automatic Ear Detection for you. Nothing else is needed: the hotkeys don't need
+control **PowerPoint**. Allow that too. Nothing else is needed: the hotkeys don't need
 Accessibility access, and the dot doesn't need Screen Recording.
 
 On the first start, a short setup walks you through choosing head or hand, checking that your
@@ -82,9 +81,8 @@ Prefer a real laser-pointer feel? Choose *Point With AirPods › In Your Hand* i
 
 The setup takes you through these steps:
 
-1. **Turn off Automatic Ear Detection.** The setup can do it for you, using a part of macOS that
-   Apple doesn't document. If that fails, go to System Settings › Bluetooth, click ⓘ next to
-   your AirPods, and turn it off. Otherwise the AirPod stops sending motion as soon as it
+1. **Turn off Automatic Ear Detection.** The setup opens the settings of your AirPods. Go to
+   *Audio & Routing* there and turn it off. Otherwise the AirPod stops sending motion as soon as it
    leaves your ear. PointerPods warns you if the connection keeps dropping. Turn it back on
    after your talk if you like: with it off, music no longer pauses when you take an AirPod
    out.
