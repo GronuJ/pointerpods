@@ -26,8 +26,6 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>PointerPods moves your PowerPoint slideshow to the next or previous slide when you press your AirPods stem.</string>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>PointerPods turns off Automatic Ear Detection on your AirPods, so that one keeps sending motion in your hand.</string>
     <key>NSMotionUsageDescription</key>
     <string>PointerPods reads your AirPods head movement to move the laser pointer on your slides.</string>
 </dict>
