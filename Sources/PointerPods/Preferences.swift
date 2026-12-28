@@ -30,6 +30,11 @@ struct Preferences {
         nonmutating set { defaults.set(newValue, forKey: "hasSeenSetup") }
     }
 
+    var smoothing: Smoothing {
+        get { Smoothing(rawValue: defaults.integer(forKey: "smoothingLevel")) ?? .lightest }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "smoothingLevel") }
+    }
+
     /// A display ID, or nil for "automatic" (the PowerPoint slideshow screen).
     var fixedDisplayID: UInt32? {
         get { (defaults.object(forKey: "fixedDisplayID") as? NSNumber)?.uint32Value }

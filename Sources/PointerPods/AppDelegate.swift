@@ -23,8 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let setup = SetupController()
 
     /// Smoothing per sample, then smooth playback at the display's frame rate.
-    private var filterX = Smoothing.medium.makeFilter()
-    private var filterY = Smoothing.medium.makeFilter()
+    private var filterX = Smoothing.lightest.makeFilter()
+    private var filterY = Smoothing.lightest.makeFilter()
     private var playback = DotPlayback()
     /// Recent dot positions, so a flick can put the dot back where it was before the wrist turned.
     private var dotHistory: [(time: TimeInterval, point: CGPoint)] = []
@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotKeys.register(keyCode: kVK_ANSI_P, modifiers: controlOption) { [weak self] in self?.toggle() }
         hotKeys.register(keyCode: kVK_ANSI_C, modifiers: controlOption) { [weak self] in self?.recenter() }
         hotKeys.register(keyCode: kVK_ANSI_K, modifiers: controlOption) { [weak self] in self?.startCalibration() }
+        hotKeys.register(keyCode: kVK_ANSI_S, modifiers: controlOption) { [weak self] in self?.nextSmoothing() }
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -100,8 +101,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func recenter() {
         guard calibration == nil else { return }
+        if let accuracy {
+            guard !accuracy.started else { return }
+            accuracy.start()
+            showAccuracyTarget(accuracy)
+            return
+        }
         source.recenter()
         resetSmoothing()
+    }
+
+    /// For comparing the steps while pointing.
+    private func nextSmoothing() {
+        guard visible, calibration == nil, accuracy == nil, recorder == nil else { return }
+        setSmoothing(prefs.smoothing.next)
+        overlay.showMessage("\(prefs.smoothing.rawValue) / \(Smoothing.allCases.count)", lead: "Smoothing", for: 2)
+    }
+
+    private func setSmoothing(_ smoothing: Smoothing) {
+        prefs.smoothing = smoothing
+        resetSmoothing()
+        Log.write("smoothing: \(smoothing.rawValue)")
     }
 
     private func setVisible(_ show: Bool, showTip: Bool = true) {
@@ -150,8 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func resetSmoothing() {
-        filterX = Smoothing.medium.makeFilter()
-        filterY = Smoothing.medium.makeFilter()
+        filterX = prefs.smoothing.makeFilter(screenWidth: overlay.bounds.width)
+        filterY = filterX
         playback.reset()
         frozen = nil
     }
@@ -170,6 +190,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard visible else { return }
         if sample.deviceChanged {
             resetSmoothing()
+            if accuracy != nil {
+                accuracy = nil
+                overlay.hideTarget()
+                overlay.showMessage("The AirPod changed, so the test stopped", for: 5)
+                return
+            }
             if calibration != nil {
                 // The centre of this calibration belonged to the other AirPod: start over.
                 overlay.showMessage("The AirPod changed, so calibration starts again", for: 3)
@@ -301,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.checkSlideshow()
             }
             calibration = nil
+            accuracy = nil
             overlay.hideTarget()
             gestures = GestureDetector()
             self.recorder = recorder
@@ -325,14 +352,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showAccuracyTarget(_ test: AccuracyTest) {
         overlay.showTarget(at: PointerMapper.point(x: test.target.x, y: test.target.y, in: overlay.bounds))
-        overlay.showMessage("Point at the ring and hold still" + (test.index == 0 ? "  ·  ⌃⌥P cancels" : ""),
+        overlay.showMessage(test.started ? "Point at the ring and hold still"
+                                : "Point at the ring in the middle, then press ⌃⌥C to start  ·  ⌃⌥P cancels",
                             lead: "\(test.index + 1) / \(AccuracyTest.targets.count)")
     }
 
     private func handleAccuracyTest(_ sample: MotionSample) {
         guard let test = accuracy else { return }
         switch test.feed(sample) {
-        case .none: break
+        case .waiting: break
         case let .holding(progress): overlay.setTargetProgress(progress)
         case .next:
             NSSound(named: "Tink")?.play()
@@ -427,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mode = newMode
         prefs.controlMode = newMode
         calibration = nil
+        accuracy = nil
         overlay.hideTarget()
         source.recenter()
         resetSmoothing()
@@ -507,6 +536,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             modeItem.state = option == mode ? .on : .off
             menu.addItem(modeItem)
         }
+        menu.addItem(smoothingMenu())
         menu.addItem(displayMenu())
         // Hold ⌥ while opening the menu.
         if NSEvent.modifierFlags.contains(.option) { menu.addItem(recordingMenu()) }
@@ -551,6 +581,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? FileManager.default.createDirectory(at: GestureRecorder.folder, withIntermediateDirectories: true)
             NSWorkspace.shared.open(GestureRecorder.folder)
         })
+        parent.submenu = sub
+        return parent
+    }
+
+    private func smoothingMenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Smoothing", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for option in Smoothing.allCases {
+            let item = ClosureMenuItem(title: option.title) { [weak self] in self?.setSmoothing(option) }
+            item.state = option == prefs.smoothing ? .on : .off
+            sub.addItem(item)
+        }
         parent.submenu = sub
         return parent
     }

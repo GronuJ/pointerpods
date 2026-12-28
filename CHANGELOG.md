@@ -4,7 +4,9 @@
 
 - Hand mode: pointing at the middle now lands in the middle. Before, only the corners counted, and the
   dot could be a fifth of the screen off. Works with the saved calibration
-- A pointing accuracy test next to Record Gestures
+- A pointing accuracy test next to Record Gestures. It starts with ⌃⌥C and takes a ring only after you
+  have swung over to it
+- Smoothing is back, in five steps: ⌃⌥S switches while you point. The same on every screen size
 - Guided setup on the first start and under *Set Up…*: head or hand, a live motion check, the way to
   turn off Automatic Ear Detection, and calibration
 - Record Gestures is back for tuning, now behind ⌥ in the menu, with a new 3-minute talking part

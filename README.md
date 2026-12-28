@@ -133,6 +133,7 @@ The menu-bar icon keeps it short:
 | Set Up… | The guided setup, step by step |
 | Point With Your Head / an AirPod in Your Hand | Head or hand mode. Each keeps its own calibration |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
+| Smoothing | Five steps, from the quickest dot (1) to the steadiest (5) |
 | Launch at Login | Start PointerPods with your Mac |
 
 Keynote, PDFs and anything else on screen work too: the dot sits above every app. With
@@ -145,6 +146,7 @@ Keynote, PDFs and anything else on screen work too: the dot sits above every app
 | ⌃⌥P | Show / hide the pointer |
 | ⌃⌥C | Recenter |
 | ⌃⌥K | Calibrate |
+| ⌃⌥S | Next smoothing step (1 quickest … 5 steadiest), while the dot is shown |
 | ⌘Q | Quit PointerPods |
 
 ## Troubleshooting

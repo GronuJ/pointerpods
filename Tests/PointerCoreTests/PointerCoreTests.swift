@@ -198,12 +198,12 @@ final class CalibrationSessionTests: XCTestCase {
 
 final class OneEuroFilterTests: XCTestCase {
     func testFirstValuePassesThrough() {
-        var f = Smoothing.medium.makeFilter()
+        var f = Smoothing.lightest.makeFilter()
         XCTAssertEqual(f.filter(100, time: 0), 100)
     }
 
     func testJitterWhileStillIsDamped() {
-        var f = Smoothing.medium.makeFilter()
+        var f = Smoothing.lightest.makeFilter()
         _ = f.filter(500, time: 0)
         var maxDeviation = 0.0
         for i in 1...200 {
@@ -214,7 +214,7 @@ final class OneEuroFilterTests: XCTestCase {
     }
 
     func testFastMovementFollowsQuickly() {
-        var f = Smoothing.medium.makeFilter()
+        var f = Smoothing.lightest.makeFilter()
         _ = f.filter(0, time: 0)
         var out = 0.0
         // Sweep 1000 pt in 0.2 s, then hold.
@@ -224,7 +224,7 @@ final class OneEuroFilterTests: XCTestCase {
     }
 
     func testNonIncreasingTimeKeepsLastValue() {
-        var f = Smoothing.light.makeFilter()
+        var f = Smoothing.lightest.makeFilter()
         _ = f.filter(10, time: 1)
         XCTAssertEqual(f.filter(99, time: 1), 10)
     }
@@ -238,7 +238,7 @@ final class OneEuroFilterTests: XCTestCase {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
             return Double((seed >> 33) % 1000) / 1000 * 2 - 1
         }
-        var medium = Smoothing.medium.makeFilter()
+        var medium = Smoothing.lightest.makeFilter()
         var strong = Smoothing.strong.makeFilter()
         _ = medium.filter(500, time: 0)
         _ = strong.filter(500, time: 0)
@@ -254,14 +254,41 @@ final class OneEuroFilterTests: XCTestCase {
         XCTAssertLessThan(maxStrong, 2.5)
     }
 
-    func testStrongerSmoothingIsSteadier() {
-        func lag(_ s: Smoothing) -> Double {
-            var f = s.makeFilter()
-            _ = f.filter(0, time: 0)
-            return f.filter(10, time: 0.02)
+    func testEachStepIsSteadierThanTheOneBefore() {
+        func response(_ s: Smoothing) -> Double {
+            var f = s.makeFilter(), out = 0.0
+            // A tremor of 6 pt at 5 Hz: how much of it is left.
+            for i in 0..<400 {
+                let y = f.filter(6 * sin(2 * .pi * 5 * Double(i) / 50), time: Double(i) / 50)
+                if i > 100 { out = max(out, abs(y)) }
+            }
+            return out
         }
-        XCTAssertLessThan(lag(.strong), lag(.medium))
-        XCTAssertLessThan(lag(.medium), lag(.light))
+        let left = Smoothing.allCases.map(response)
+        for (a, b) in zip(left, left.dropFirst()) { XCTAssertLessThanOrEqual(b, a + 1e-9) }
+        XCTAssertLessThan(left.last!, left.first! / 2)
+    }
+
+    func testEveryStepArrivesSoonAfterASweep() {
+        for step in Smoothing.allCases {
+            var f = step.makeFilter(), out = 0.0
+            for i in 0...10 { out = f.filter(Double(i) * 100, time: Double(i) / 50) }
+            for i in 11...35 { out = f.filter(1000, time: Double(i) / 50) }  // half a second later
+            XCTAssertGreaterThan(out, 950, "step \(step.rawValue)")
+        }
+    }
+
+    func testSmoothingFeelsTheSameOnASmallerScreen() {
+        var big = Smoothing.medium.makeFilter(screenWidth: 3440), small = Smoothing.medium.makeFilter(screenWidth: 1720)
+        for i in 0..<50 {
+            let t = Double(i) / 50, x = 800 * sin(3 * t)
+            XCTAssertEqual(big.filter(x, time: t) / 2, small.filter(x / 2, time: t), accuracy: 1e-9)
+        }
+    }
+
+    func testStepsGoRound() {
+        XCTAssertEqual(Smoothing.lightest.next, .light)
+        XCTAssertEqual(Smoothing.strongest.next, .lightest)
     }
 }
 
