@@ -15,7 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var mode = ControlMode.head
     private var headAxes: PointerAxes?
-    private var handBeam: BeamCalibration?
+    private var handBeam: BeamCalibration? { didSet { airMouse.beam = handBeam?.beam ?? AirMouse.typicalBeam } }
+    private var airMouse = AirMouse()
     private var calibration: CalibrationSession?
     private var gestures = GestureDetector()
     private var recorder: GestureRecorder?
@@ -107,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         source.recenter()
+        airMouse.place()
         resetSmoothing()
     }
 
@@ -127,11 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         visible = show
         if show {
             placeOverlay()
+            airMouse.place()
             resetSmoothing()
             source.start()  // the first sample becomes the centre of the screen
             source.recenter()
             if showTip && !isCalibrated {
-                let what = mode == .hand ? "the AirPod in your hand" : "your head"
+                let what = mode.isHand ? "the AirPod in your hand" : "your head"
                 overlay.showMessage("Press ⌃⌥K to calibrate for \(what)", lead: "Tip", for: 4)
             }
             // The slideshow may start (or move to another screen) after the pointer is switched on.
@@ -188,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setup.model?.feed(sample)
         guard visible else { return }
         if sample.deviceChanged {
+            airMouse.rest()
             resetSmoothing()
             if accuracy != nil {
                 accuracy = nil
@@ -212,7 +216,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let target: CGPoint
-        if mode == .hand, let handBeam {
+        if mode == .air {
+            // While a flick changes the slide, the dot stays.
+            if let frozen, sample.time < frozen.until { airMouse.rest() }
+            let p = airMouse.move(attitude: sample.attitude, time: sample.time,
+                                  aspect: overlay.bounds.width / max(overlay.bounds.height, 1))
+            target = PointerMapper.point(x: p.x, y: p.y, in: overlay.bounds)
+        } else if mode == .hand, let handBeam {
             let p = handBeam.position(attitude: sample.attitude, reference: sample.referenceAttitude)
             target = PointerMapper.point(x: p.x, y: p.y, in: overlay.bounds)
         } else {
@@ -284,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Hand gestures (double tap, flick) work during a slideshow even while the dot is hidden.
-    private var gesturesActive: Bool { mode == .hand && slideshowRunning }
+    private var gesturesActive: Bool { mode.isHand && slideshowRunning }
 
     private func handleGesture(_ gesture: GestureDetector.Gesture, time: TimeInterval) {
         switch gesture {
@@ -296,6 +306,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A flick turns the AirPod a lot: hold the dot where it was just before.
             if let before = dotHistory.last(where: { $0.time <= time - 0.3 }) {
                 frozen = (time + 0.7, before.point)
+                let b = overlay.bounds
+                if b.width > 0, b.height > 0 {
+                    airMouse.place(x: (before.point.x - b.midX) / b.width * 2, y: (before.point.y - b.midY) / b.height * 2)
+                }
             }
             changeSlide(side == .right ? .next : .previous)
         }
@@ -393,7 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard recorder == nil else { return }
         accuracy = nil
         if !visible { setVisible(true, showTip: false) }
-        let session = CalibrationSession(handHeld: mode == .hand)
+        let session = CalibrationSession(handHeld: mode.isHand)
         calibration = session
         source.recenter()
         overlay.hideDot()
@@ -403,12 +417,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func resetCalibration() {
         switch mode {
         case .head: prefs.headCalibration = nil; headAxes = nil
-        case .hand: prefs.handCalibration = nil; handBeam = nil
+        case .hand, .air: prefs.handCalibration = nil; handBeam = nil
         }
         resetSmoothing()
     }
 
-    private var isCalibrated: Bool { mode == .hand ? handBeam != nil : headAxes != nil }
+    /// The air mouse works without a calibration.
+    private var isCalibrated: Bool {
+        switch mode {
+        case .head: headAxes != nil
+        case .hand: handBeam != nil
+        case .air: true
+        }
+    }
 
     private func showCalibrationStep(_ session: CalibrationSession) {
         let target = session.step.target
@@ -437,10 +458,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case let .head(axes): prefs.headCalibration = axes; headAxes = axes
             case let .hand(beam): prefs.handCalibration = beam; handBeam = beam
             }
+            airMouse.place()
             resetSmoothing()
             overlay.completeTarget()
             NSSound(named: "Glass")?.play()
-            let aim = mode == .hand ? "Point at the middle" : "Look at the middle"
+            let aim = mode.isHand ? "Point at the middle" : "Look at the middle"
             overlay.showMessage("\(aim) and press ⌃⌥C to recenter any time", lead: "Calibrated", for: 4)
         case let .failed(message):
             calibration = nil
@@ -460,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         accuracy = nil
         overlay.hideTarget()
         source.recenter()
+        airMouse.place()
         resetSmoothing()
         Log.write("mode: \(newMode.rawValue)")
         updateMotion()
@@ -472,8 +495,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         calibration = nil
         accuracy = nil
         if visible { setVisible(false) }
-        let model = SetupModel(mode: mode, step: step)
-        model.onMode = { [weak self] in self?.setMode($0) }
+        // The air mouse needs the same steps as the laser pointer, and stays chosen.
+        let model = SetupModel(mode: mode.isHand ? .hand : .head, step: step)
+        model.onMode = { [weak self] in
+            if self?.mode == .air, $0 == .hand { return }
+            self?.setMode($0)
+        }
         model.onRecenter = { [weak self] in self?.source.recenter() }
         model.onCalibrate = { [weak self] in
             // In this order the motion keeps running.
@@ -523,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Calibrate…", key: "k", action: #selector(startCalibration)))
         let resetItem = NSMenuItem(title: "Reset Calibration", action: #selector(resetCalibration), keyEquivalent: "")
         resetItem.target = self
-        resetItem.isEnabled = isCalibrated
+        resetItem.isEnabled = isCalibrated && mode != .air
         menu.addItem(resetItem)
         menu.addItem(ClosureMenuItem(title: "Set Up…") { [weak self] in self?.showSetup() })
 
@@ -534,6 +561,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.setMode(option)
                 // The hand needs a few things first.
                 if option == .hand, self.handBeam == nil { self.showSetup(step: .connect) }
+                if option == .air {
+                    if !self.visible { self.setVisible(true, showTip: false) }
+                    self.overlay.showMessage("Turn your hand slowly to aim, quickly to cross the screen  ·  ⌃⌥C: middle",
+                                             lead: "Air mouse", for: 6)
+                }
             }
             modeItem.state = option == mode ? .on : .off
             menu.addItem(modeItem)
@@ -578,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (title, targets) in [("4. Pointing Accuracy (18 rings)", AccuracyTest.short),
                                  ("5. Pointing Accuracy (50 rings)", AccuracyTest.long())] {
             let test = ClosureMenuItem(title: title) { [weak self] in self?.startAccuracyTest(targets) }
-            test.isEnabled = recorder == nil
+            test.isEnabled = recorder == nil && mode != .air  // the test is about where the AirPod points
             sub.addItem(test)
         }
         sub.addItem(.separator())

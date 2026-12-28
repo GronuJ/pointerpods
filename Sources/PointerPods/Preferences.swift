@@ -7,11 +7,16 @@ enum ControlMode: String, CaseIterable {
     case head
     /// One AirPod held in the hand like a laser pointer, the other in the case.
     case hand
+    /// The same, but the dot follows the movement like a mouse, not the direction.
+    case air
+
+    var isHand: Bool { self != .head }
 
     var title: String {
         switch self {
         case .head: "Point With Your Head"
         case .hand: "Point With an AirPod in Your Hand"
+        case .air: "Air Mouse With an AirPod in Your Hand"
         }
     }
 }
