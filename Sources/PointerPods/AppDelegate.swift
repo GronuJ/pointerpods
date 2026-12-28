@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var calibration: CalibrationSession?
     private var gestures = GestureDetector()
     private var recorder: GestureRecorder?
+    private var accuracy: AccuracyTest?
     private let setup = SetupController()
 
     /// Smoothing per sample, then smooth playback at the display's frame rate.
@@ -123,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenCheckTimer = nil
             calibration = nil
             recorder?.stop()
+            accuracy = nil
             updateMotion()
             overlay.hide()
             statusText = "Pointer off"
@@ -179,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             handleCalibration(sample)
             return
         }
+        if accuracy != nil {
+            handleAccuracyTest(sample)
+            return
+        }
 
         let target: CGPoint
         if mode == .hand, let handBeam {
@@ -200,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Called once per display frame while the overlay is on screen.
     private func drawFrame(at time: CFTimeInterval) {
-        guard visible, calibration == nil, let p = playback.position(at: time) else { return }
+        guard visible, calibration == nil, accuracy == nil, let p = playback.position(at: time) else { return }
         overlay.move(to: CGPoint(x: p.x, y: p.y))
         framesDrawn += 1
         if playback.isHolding(at: time) { framesHeld += 1 }
@@ -306,10 +312,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - Accuracy test
+
+    private func startAccuracyTest() {
+        guard recorder == nil, let test = try? AccuracyTest() else { return }
+        calibration = nil
+        if !visible { setVisible(true, showTip: false) }
+        accuracy = test
+        overlay.hideDot()
+        showAccuracyTarget(test)
+    }
+
+    private func showAccuracyTarget(_ test: AccuracyTest) {
+        overlay.showTarget(at: PointerMapper.point(x: test.target.x, y: test.target.y, in: overlay.bounds))
+        overlay.showMessage("Point at the ring and hold still" + (test.index == 0 ? "  ·  ⌃⌥P cancels" : ""),
+                            lead: "\(test.index + 1) / \(AccuracyTest.targets.count)")
+    }
+
+    private func handleAccuracyTest(_ sample: MotionSample) {
+        guard let test = accuracy else { return }
+        switch test.feed(sample) {
+        case .none: break
+        case let .holding(progress): overlay.setTargetProgress(progress)
+        case .next:
+            NSSound(named: "Tink")?.play()
+            overlay.completeTarget()
+            showAccuracyTarget(test)
+        case .finished:
+            accuracy = nil
+            overlay.completeTarget()
+            NSSound(named: "Glass")?.play()
+            resetSmoothing()
+            source.recenter()
+            var result = "Saved, thank you!"
+            if let handBeam, mode == .hand {
+                let misses = test.misses(with: handBeam).map { hypot($0.x * overlay.bounds.width, $0.y * overlay.bounds.height) }
+                let average = misses.reduce(0, +) / Double(max(misses.count, 1))
+                Log.write(String(format: "accuracy test: average miss %.0f pt, rings %@", average,
+                                 misses.map { String(format: "%.0f", $0) }.joined(separator: " ")))
+                result = String(format: "Without seeing the dot, you were %.0f %% of the screen's width off on average",
+                                average / overlay.bounds.width * 100)
+            }
+            overlay.showMessage(result, for: 6)
+        }
+    }
+
     // MARK: - Calibration
 
     @objc private func startCalibration() {
         guard recorder == nil else { return }
+        accuracy = nil
         if !visible { setVisible(true, showTip: false) }
         let session = CalibrationSession(handHeld: mode == .hand)
         calibration = session
@@ -387,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showSetup(step: SetupModel.Step = .mode) {
         guard recorder == nil else { return }
         calibration = nil
+        accuracy = nil
         if visible { setVisible(false) }
         let model = SetupModel(mode: mode, step: step)
         model.onMode = { [weak self] in self?.setMode($0) }
@@ -490,6 +543,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.isEnabled = recorder == nil
             sub.addItem(item)
         }
+        let test = ClosureMenuItem(title: "4. Pointing Accuracy") { [weak self] in self?.startAccuracyTest() }
+        test.isEnabled = recorder == nil
+        sub.addItem(test)
         sub.addItem(.separator())
         sub.addItem(ClosureMenuItem(title: "Show Recordings in Finder") {
             try? FileManager.default.createDirectory(at: GestureRecorder.folder, withIntermediateDirectories: true)
