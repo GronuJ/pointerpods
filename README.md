@@ -103,6 +103,13 @@ much as the arm. The hand mode models the AirPod as a laser pointer:
 
 Head and hand keep separate calibrations.
 
+#### Air mouse
+
+*Air Mouse With an AirPod in Your Hand* works like a mouse in the air: the dot follows how you turn
+the AirPod, not where it points. Turn slowly to aim and quickly to cross the screen. There is
+nothing to calibrate when you change the room or the screen. When dot and hand no longer match, push
+the dot against an edge and turn on, or press ⌃⌥C to bring it back to the middle.
+
 ### Change slides with your AirPods
 
 While a PowerPoint slideshow is running, **squeeze an AirPods stem once for the next slide,
@@ -131,7 +138,7 @@ The menu-bar icon keeps it short:
 | Show / Hide Pointer, Recenter, Calibrate… | The same as the shortcuts below |
 | Reset Calibration | Back to the defaults for the current mode |
 | Set Up… | The guided setup, step by step |
-| Point With Your Head / an AirPod in Your Hand | Head or hand mode. Each keeps its own calibration |
+| Point With Your Head / an AirPod in Your Hand, Air Mouse | Head, laser pointer or air mouse |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
 | Smoothing | Five steps, from the quickest dot (1) to the steadiest (5) |
 | Launch at Login | Start PointerPods with your Mac |

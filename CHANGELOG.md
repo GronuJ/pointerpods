@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Air mouse, a third way to point: the dot follows how you turn the AirPod in your hand, slowly to aim
+  and quickly to cross the screen. Nothing to calibrate for the room or the screen
 - Hand mode: pointing at the middle now lands in the middle. Before, only the corners counted, and the
   dot could be a fifth of the screen off. Works with the saved calibration
 - A pointing accuracy test next to Record Gestures. It starts with ⌃⌥C and takes a ring only after you

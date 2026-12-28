@@ -446,6 +446,67 @@ final class BeamCalibrationTests: XCTestCase {
     }
 }
 
+final class AirMouseTests: XCTestCase {
+    /// Turns from the last pose to `to` (degrees, right and up) in `seconds`, at 50 Hz.
+    private struct Hand {
+        var mouse = AirMouse(beam: Vec3(0, 1, 0)), time = 0.0, at = (0.0, 0.0), twist = 0.0
+        mutating func turn(to: (Double, Double), twist newTwist: Double? = nil, in seconds: Double) {
+            let from = at, oldTwist = twist, n = Int(seconds * 50)
+            for i in 0...n {
+                let u = Double(i) / Double(n)
+                at = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u)
+                twist = oldTwist + ((newTwist ?? oldTwist) - oldTwist) * u
+                _ = mouse.move(attitude: armPose(az: degrees(-at.0), el: degrees(at.1), twist: degrees(twist)), time: time, aspect: 16.0 / 9)
+                time += 0.02
+            }
+        }
+    }
+
+    func testTurningRightAndUpMovesTheDotRightAndUp() {
+        var hand = Hand()
+        hand.turn(to: (10, 0), in: 1)
+        XCTAssertGreaterThan(hand.mouse.position.x, 0.05)
+        XCTAssertEqual(hand.mouse.position.y, 0, accuracy: 1e-6)
+        hand.mouse.place()
+        hand.turn(to: (10, 8), in: 1)
+        XCTAssertGreaterThan(hand.mouse.position.y, 0.05)
+        XCTAssertEqual(hand.mouse.position.x, 0, accuracy: 1e-6)
+    }
+
+    func testAQuickTurnGoesMuchFurtherThanASlowOne() {
+        var slow = Hand(), quick = Hand()
+        slow.turn(to: (10, 0), in: 4)
+        quick.turn(to: (10, 0), in: 0.12)
+        XCTAssertGreaterThan(quick.mouse.position.x, 2 * slow.mouse.position.x)
+    }
+
+    func testTwistingDoesNotMoveTheDot() {
+        var hand = Hand()
+        hand.turn(to: (0, 0), twist: 60, in: 0.5)
+        XCTAssertEqual(hand.mouse.position.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(hand.mouse.position.y, 0, accuracy: 1e-6)
+    }
+
+    func testTurningBackFromAnEdgeMovesTheDotAtOnce() {
+        var hand = Hand()
+        hand.turn(to: (120, 0), in: 1)
+        XCTAssertEqual(hand.mouse.position.x, 1)
+        hand.turn(to: (110, 0), in: 0.5)
+        XCTAssertLessThan(hand.mouse.position.x, 0.95)
+    }
+
+    func testTheDotStaysWhenTheMotionHadAGap() {
+        var hand = Hand()
+        hand.turn(to: (5, 0), in: 1)
+        let before = hand.mouse.position
+        hand.time += 1
+        hand.at = (60, 20)
+        hand.turn(to: (60, 20), in: 0.1)
+        XCTAssertEqual(hand.mouse.position.x, before.x, accuracy: 1e-9)
+        XCTAssertEqual(hand.mouse.position.y, before.y, accuracy: 1e-9)
+    }
+}
+
 final class HandCalibrationSessionTests: XCTestCase {
     func testCornerRunProducesABeamCalibration() {
         var session = CalibrationSession(handHeld: true)
