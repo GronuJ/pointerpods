@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guided setup on the first start and under *Set Up…*: head or hand, a live motion check, turning off
+  Automatic Ear Detection with one click, and calibration
 - Record Gestures is back for tuning, now behind ⌥ in the menu, with a new 3-minute talking part
 - New app icon: an earbud that reads as a P. The laser dot is now blue, in the icon and on screen
 - Snappier dot: it trails the motion by at most 50 ms (was 120 ms), and bridges longer
