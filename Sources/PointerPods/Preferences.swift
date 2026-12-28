@@ -3,12 +3,12 @@ import PointerCore
 
 /// Where the AirPod is while pointing.
 enum ControlMode: String, CaseIterable {
+    /// One AirPod held in the hand, the other in the case. The dot follows how it turns, like a mouse.
+    case air
+    /// The same, but the dot is where the AirPod points, like a laser pointer.
+    case hand
     /// Both AirPods in the ears: point with your head.
     case head
-    /// One AirPod held in the hand like a laser pointer, the other in the case.
-    case hand
-    /// The same, but the dot follows the movement like a mouse, not the direction.
-    case air
 
     var isHand: Bool { self != .head }
 
@@ -26,7 +26,10 @@ struct Preferences {
     private let defaults = UserDefaults.standard
 
     var controlMode: ControlMode {
-        get { defaults.string(forKey: "controlMode").flatMap(ControlMode.init(rawValue:)) ?? .head }
+        get {
+            // The head was the default before: whoever calibrated it without ever choosing keeps it.
+            defaults.string(forKey: "controlMode").flatMap(ControlMode.init(rawValue:)) ?? (headCalibration == nil ? .air : .head)
+        }
         nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }
     }
 

@@ -5,7 +5,7 @@
   <img alt="PointerPods — Your AirPods are the laser pointer." src="docs/assets/banner-light.svg" width="100%">
 </picture>
 
-Point at your slides by turning your head, or hold one AirPod like a laser pointer.<br>
+Hold an AirPod and turn your hand to move a laser dot over your slides, or point with your head.<br>
 Squeeze the stem to change slides. No receiver, no dongle, no extra hardware.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/GronuJ/pointerpods/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121316&color=2A2C31)](https://github.com/GronuJ/pointerpods/actions/workflows/ci.yml)
@@ -31,11 +31,13 @@ Nothing leaves your Mac: no network access, no analytics, no account.
 
 - **Laser dot.** Drawn at your screen's refresh rate (up to 120 Hz) and interpolated smoothly
   between motion samples.
+- **Air mouse.** Hold one AirPod and turn your hand: slowly to aim, quickly to cross the screen.
+  Nothing to calibrate, whichever room or screen you present in.
+- **Laser pointer.** The dot goes where the AirPod in your hand points. A corner calibration
+  corrects the perspective.
 - **Head mode.** Look where the dot should go, calibrated to your AirPods and your screen.
-- **Hand mode.** Hold one AirPod like a laser pointer and point with your whole arm. A corner
-  calibration corrects the perspective.
-- **Slide control.** Squeeze the stem once for the next slide, twice to go back. In hand mode,
-  double-tap the AirPod or flick your wrist.
+- **Slide control.** Squeeze the stem once for the next slide, twice to go back. With the AirPod in
+  your hand, double-tap the AirPod or flick your wrist.
 - **Follows the slideshow.** The dot appears when a PowerPoint slideshow starts, on the screen
   it runs on, and goes when it ends.
 - **Works with what you have.** AirPods Pro (all generations), AirPods 3 and 4, AirPods Max,
@@ -58,42 +60,49 @@ first time you squeeze an AirPods stem during a slideshow, macOS asks whether Po
 control **PowerPoint**. Allow that too. Nothing else is needed: the hotkeys don't need
 Accessibility access, and the dot doesn't need Screen Recording.
 
-On the first start, a short setup walks you through choosing head or hand, checking that your
-AirPods send motion, and calibrating. *Set Up…* in the menu opens it again.
+On the first start, a short setup walks you through choosing how to point and checking that
+your AirPods send motion. *Set Up…* in the menu opens it again.
 
 ## Use
 
-1. Put your AirPods in and start your PowerPoint slideshow. The dot appears by itself and
-   goes again when the slideshow ends. Anywhere else, press **⌃⌥P**.
-2. **Once:** press **⌃⌥K** (Control-Option-K) to calibrate. Rings appear in the middle and
+1. **Once:** turn off **Automatic Ear Detection**. The setup opens the settings of your AirPods; it
+   is under *Audio & Routing*. Otherwise the AirPod stops sending motion as soon as it leaves your
+   ear. With it off, music no longer pauses when you take an AirPod out, so turn it back on after
+   your talk if you like.
+2. Take one AirPod in your hand and put the other in the case, so the Mac follows the one in your
+   hand.
+3. Start your PowerPoint slideshow. The dot appears by itself and goes again when the slideshow
+   ends. Anywhere else, press **⌃⌥P** to show and hide it.
+4. Turn your hand: slowly to aim, quickly to cross the screen. It works like a mouse in the air, so
+   it doesn't matter where the AirPod points, and twisting it between your fingers does nothing.
+5. When dot and hand no longer match, push the dot against an edge and turn on, or press **⌃⌥C** to
+   bring it back to the middle.
+
+The air mouse assumes a common grip. If up and down feel slow or slanted, press **⌃⌥K** once: the
+calibration finds how you hold the AirPod.
+
+### Point with your head
+
+Choose *Point With Your Head* in the menu and leave both AirPods in.
+
+1. **Once:** press **⌃⌥K** (Control-Option-K) to calibrate. Rings appear in the middle and
    near the right, left, top and bottom edges. Look at each and hold still until it ticks.
    The calibration is saved. Calibrate again if you present on a very different screen size
    or distance.
-3. Look at the middle of the slide and press **⌃⌥P** (if the dot isn't already on). From then
-   on it follows your head.
-4. Press **⌃⌥C** to recenter if the dot drifts. Look at the middle of the slide while you
-   press it.
-5. Press **⌃⌥P** again to hide the dot.
+2. The dot follows your head. If it drifts, look at the middle of the slide and press **⌃⌥C**.
 
-### Point with an AirPod in your hand
+### Laser pointer
 
-Prefer a real laser-pointer feel? Choose *Point With AirPods › In Your Hand* in the menu.
+Want the dot exactly where you point? Choose *Point With an AirPod in Your Hand* in the menu.
 
-The setup takes you through these steps:
-
-1. **Turn off Automatic Ear Detection.** The setup opens the settings of your AirPods. Go to
-   *Audio & Routing* there and turn it off. Otherwise the AirPod stops sending motion as soon as it
-   leaves your ear. PointerPods warns you if the connection keeps dropping. Turn it back on
-   after your talk if you like: with it off, music no longer pauses when you take an AirPod
-   out.
-2. **Put the other AirPod in the case**, so the Mac follows the one in your hand. If macOS
-   switches AirPods anyway, PointerPods recenters by itself.
-3. **Calibrate with ⌃⌥K.** Hold the AirPod like a laser pointer and point **with your whole
+1. Ear detection off and the other AirPod in the case, as for the air mouse. PointerPods warns you
+   if the connection keeps dropping, and recenters by itself if macOS switches AirPods.
+2. **Calibrate with ⌃⌥K.** Hold the AirPod like a laser pointer and point **with your whole
    arm** at the middle, then at the four corners.
 
 AirPods measure how they are turned, not where they are, so moving your hand sideways without
 turning it doesn't move the dot. Pointing with your arm, though, turns the AirPod exactly as
-much as the arm. The hand mode models the AirPod as a laser pointer:
+much as the arm. This mode models the AirPod as a laser pointer:
 
 - Calibration finds which way the AirPod "points" in your grip.
 - After that, only where that beam points counts: left/right around the vertical, and up/down.
@@ -103,12 +112,7 @@ much as the arm. The hand mode models the AirPod as a laser pointer:
 
 Head and hand keep separate calibrations.
 
-#### Air mouse
-
-*Air Mouse With an AirPod in Your Hand* works like a mouse in the air: the dot follows how you turn
-the AirPod, not where it points. Turn slowly to aim and quickly to cross the screen. There is
-nothing to calibrate when you change the room or the screen. When dot and hand no longer match, push
-the dot against an edge and turn on, or press ⌃⌥C to bring it back to the middle.
+Calibrate again when you sit, stand or present somewhere else.
 
 ### Change slides with your AirPods
 
@@ -138,7 +142,7 @@ The menu-bar icon keeps it short:
 | Show / Hide Pointer, Recenter, Calibrate… | The same as the shortcuts below |
 | Reset Calibration | Back to the defaults for the current mode |
 | Set Up… | The guided setup, step by step |
-| Point With Your Head / an AirPod in Your Hand, Air Mouse | Head, laser pointer or air mouse |
+| Air Mouse, Point With an AirPod in Your Hand / Your Head | Air mouse, laser pointer or head |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
 | Smoothing | Five steps, from the quickest dot (1) to the steadiest (5) |
 | Launch at Login | Start PointerPods with your Mac |
@@ -168,8 +172,8 @@ Keynote, PDFs and anything else on screen work too: the dot sits above every app
   that window. Share the whole screen instead.
 - **Rebuilt the app yourself?** The ad-hoc signature changes with every build, so macOS may
   ask for Motion access again.
-- **AirPods keep dropping out in hand mode?** Automatic Ear Detection is on — see the hand
-  mode section above.
+- **AirPods keep dropping out in your hand?** Automatic Ear Detection is on: see step 1
+  under *Use*.
 
 ## FAQ
 

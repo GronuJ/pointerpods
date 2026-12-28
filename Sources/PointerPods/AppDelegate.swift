@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var source: MotionSource!
     private var statusItem: NSStatusItem!
-    private var mode = ControlMode.head
+    private var mode = ControlMode.air
     private var headAxes: PointerAxes?
     private var handBeam: BeamCalibration? { didSet { airMouse.beam = handBeam?.beam ?? AirMouse.typicalBeam } }
     private var airMouse = AirMouse()
@@ -474,6 +474,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Head or hand
 
+    private func startAirMouse() {
+        if !visible { setVisible(true, showTip: false) }
+        overlay.showMessage("Turn your hand slowly to aim, quickly to cross the screen  ·  ⌃⌥C: middle",
+                            lead: "Air mouse", for: 6)
+    }
+
     private func setMode(_ newMode: ControlMode) {
         guard newMode != mode else { return }
         mode = newMode
@@ -495,16 +501,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         calibration = nil
         accuracy = nil
         if visible { setVisible(false) }
-        // The air mouse needs the same steps as the laser pointer, and stays chosen.
-        let model = SetupModel(mode: mode.isHand ? .hand : .head, step: step)
-        model.onMode = { [weak self] in
-            if self?.mode == .air, $0 == .hand { return }
-            self?.setMode($0)
-        }
+        let model = SetupModel(mode: mode, step: step)
+        model.onMode = { [weak self] in self?.setMode($0) }
         model.onRecenter = { [weak self] in self?.source.recenter() }
         model.onCalibrate = { [weak self] in
             // In this order the motion keeps running.
             self?.startCalibration()
+            self?.setup.close()
+        }
+        model.onStart = { [weak self] in
+            self?.startAirMouse()
             self?.setup.close()
         }
         setup.onClose = { [weak self] in self?.updateMotion() }
@@ -558,13 +564,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for option in ControlMode.allCases {
             let modeItem = ClosureMenuItem(title: option.title) { [weak self] in
                 guard let self, option != self.mode else { return }
+                let fromHead = self.mode == .head
                 self.setMode(option)
                 // The hand needs a few things first.
-                if option == .hand, self.handBeam == nil { self.showSetup(step: .connect) }
-                if option == .air {
-                    if !self.visible { self.setVisible(true, showTip: false) }
-                    self.overlay.showMessage("Turn your hand slowly to aim, quickly to cross the screen  ·  ⌃⌥C: middle",
-                                             lead: "Air mouse", for: 6)
+                if self.handBeam == nil, option == .hand || (option == .air && fromHead) {
+                    self.showSetup(step: .connect)
+                } else if option == .air {
+                    self.startAirMouse()
                 }
             }
             modeItem.state = option == mode ? .on : .off

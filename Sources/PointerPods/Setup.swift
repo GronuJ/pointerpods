@@ -22,6 +22,8 @@ final class SetupModel {
     @ObservationIgnored var onRecenter: () -> Void = {}
     @ObservationIgnored var onMode: (ControlMode) -> Void = { _ in }
     @ObservationIgnored var onCalibrate: () -> Void = {}
+    /// The air mouse needs no calibration: after the last step the dot appears.
+    @ObservationIgnored var onStart: () -> Void = {}
     @ObservationIgnored private var lastSample = Date.distantPast
     @ObservationIgnored private var motionSince: Date?
     @ObservationIgnored private var stepStart = Date()
@@ -31,7 +33,14 @@ final class SetupModel {
         self.step = step
     }
 
-    var steps: [Step] { mode == .hand ? [.mode, .connect, .earDetection, .hold, .calibrate] : [.mode, .connect, .calibrate] }
+    var steps: [Step] {
+        switch mode {
+        case .air: [.mode, .connect, .earDetection, .hold]
+        case .hand: [.mode, .connect, .earDetection, .hold, .calibrate]
+        case .head: [.mode, .connect, .calibrate]
+        }
+    }
+    var isLast: Bool { step == steps.last }
     var number: Int { (steps.firstIndex(of: step) ?? 0) + 1 }
 
     var canContinue: Bool {
@@ -45,7 +54,7 @@ final class SetupModel {
 
     func next() {
         if step == .mode { onMode(mode) }
-        if step == .calibrate { onCalibrate() } else { go(1) }
+        if !isLast { go(1) } else if mode == .air { onStart() } else { onCalibrate() }
     }
     func back() { go(-1) }
 
@@ -124,7 +133,7 @@ final class SetupController: NSObject, NSWindowDelegate {
 // MARK: - Views
 
 struct SetupView: View {
-    static let size = CGSize(width: 640, height: 400)
+    static let size = CGSize(width: 640, height: 440)
     @Bindable var model: SetupModel
     @FocusState private var focused: ControlMode?
 
@@ -142,7 +151,7 @@ struct SetupView: View {
                 HStack {
                     if model.number > 1 { Button("Back") { model.back() }.buttonStyle(Quiet()) }
                     Spacer()
-                    Button(model.step == .calibrate ? "Calibrate" : "Continue") { model.next() }
+                    Button(!model.isLast ? "Continue" : model.mode == .air ? "Start Pointing" : "Calibrate") { model.next() }
                         .buttonStyle(Solid()).keyboardShortcut(.defaultAction).disabled(!model.canContinue)
                 }
             }
@@ -168,8 +177,9 @@ struct SetupView: View {
     @ViewBuilder private var content: some View {
         switch model.step {
         case .mode:
+            choice(.air, "Air mouse", "Hold an AirPod and turn your hand to move the dot. Nothing to calibrate.")
+            choice(.hand, "Laser pointer", "Hold an AirPod and point at the screen. Calibrate wherever you present.")
             choice(.head, "With your head", "Both AirPods stay in. The dot goes where you look.")
-            choice(.hand, "With an AirPod in your hand", "Hold one like a laser pointer. Tap or flick it to change slides.")
         case .connect:
             Text("Move your head. The dot should follow.")
             status(model.receiving, "Your AirPods are sending motion",
