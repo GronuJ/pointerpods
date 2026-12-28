@@ -116,7 +116,9 @@ final class SetupController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = Theme.graphite
-        window.contentView = NSHostingView(rootView: SetupView(model: model))
+        let view = NSHostingView(rootView: SetupView(model: model))
+        view.safeAreaRegions = []  // the content runs under the title bar
+        window.contentView = view
         window.setContentSize(SetupView.size)
         window.delegate = self
         window.center()
