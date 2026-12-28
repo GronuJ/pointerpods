@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var handBeam: BeamCalibration?
     private var calibration: CalibrationSession?
     private var gestures = GestureDetector()
+    private var recorder: GestureRecorder?
 
     /// Smoothing per sample, then smooth playback at the display's frame rate.
     private var filterX = Smoothing.medium.makeFilter()
@@ -77,7 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { self?.checkSlideshow() }
         }
 
-        if CommandLine.arguments.contains("--calibrate") {
+        if let i = CommandLine.arguments.firstIndex(of: "--record-gestures") {
+            startRecording(part: CommandLine.arguments.dropFirst(i + 1).first.flatMap(Int.init) ?? 1)
+        } else if CommandLine.arguments.contains("--calibrate") {
             startCalibration()
         } else if simulate || CommandLine.arguments.contains("--show") {
             setVisible(true)
@@ -116,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenCheckTimer?.invalidate()
             screenCheckTimer = nil
             calibration = nil
+            recorder?.stop()
             updateMotion()
             overlay.hide()
             statusText = "Pointer off"
@@ -148,7 +152,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func handle(_ sample: MotionSample) {
-        if gesturesActive, calibration == nil,
+        if let recorder {
+            let seen = gestures.feed(acceleration: sample.accelerationVector, rotationRate: sample.rotationRateVector,
+                                     gravity: sample.currentGravity, time: sample.time)
+            recorder.record(sample, detected: seen)
+        } else if gesturesActive, calibration == nil,
            let gesture = gestures.feed(acceleration: sample.accelerationVector, rotationRate: sample.rotationRateVector,
                                        gravity: sample.currentGravity, time: sample.time) {
             handleGesture(gesture, time: sample.time)
@@ -226,13 +234,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         // Stem presses change slides only during a slideshow, so they play and pause music otherwise.
-        stemPresses.setActive(slideshowRunning)
+        stemPresses.setActive(slideshowRunning && recorder == nil)
         // The dot appears when a slideshow starts and goes again when it ends, unless it was
         // switched on by hand. Hiding it with ⌃⌥P during the slideshow keeps it hidden.
         if slideshowRunning, !slideshowWasRunning, !visible, calibration == nil {
             setVisible(true, showTip: false)
             shownForSlideshow = true
-        } else if !slideshowRunning, visible, shownForSlideshow, calibration == nil {
+        } else if !slideshowRunning, visible, shownForSlideshow, calibration == nil, recorder == nil {
             shownForSlideshow = false
             setVisible(false)
         }
@@ -265,9 +273,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.write(error)
     }
 
+    // MARK: - Gesture recording
+
+    /// For tuning the detector: shows what to do and saves the labelled motion. No slides change.
+    private func startRecording(part: Int) {
+        guard recorder == nil else { return }
+        do {
+            let recorder = try GestureRecorder(part: part)
+            recorder.onShow = { [weak self] in self?.overlay.showMessage($0) }
+            recorder.onFinish = { [weak self] in
+                guard let self, let recorder = self.recorder else { return }
+                self.recorder = nil
+                self.gestures = GestureDetector()
+                Log.write("gesture recording: \(recorder.samples) samples in \(recorder.url.path)")
+                self.overlay.showMessage(recorder.samples > 0 ? "Saved, thank you!" : "The AirPods sent no motion, so nothing was recorded",
+                                         for: 5)
+                self.checkSlideshow()
+            }
+            calibration = nil
+            overlay.hideTarget()
+            gestures = GestureDetector()
+            self.recorder = recorder
+            if !visible { setVisible(true, showTip: false) }
+            checkSlideshow()
+            recorder.start()
+        } catch {
+            Log.write("could not record gestures: \(error.localizedDescription)")
+        }
+    }
+
     // MARK: - Calibration
 
     @objc private func startCalibration() {
+        guard recorder == nil else { return }
         if !visible { setVisible(true, showTip: false) }
         let session = CalibrationSession(handHeld: mode == .hand)
         calibration = session
@@ -409,6 +447,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(modeItem)
         }
         menu.addItem(displayMenu())
+        // Hold ⌥ while opening the menu.
+        if NSEvent.modifierFlags.contains(.option) { menu.addItem(recordingMenu()) }
 
         menu.addItem(.separator())
         let login = ClosureMenuItem(title: "Launch at Login") {
@@ -431,6 +471,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.keyEquivalentModifierMask = [.control, .option]
         item.target = self
         return item
+    }
+
+    private func recordingMenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Record Gestures", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        for (part, title) in GestureRecorder.parts {
+            let item = ClosureMenuItem(title: "\(part). \(title)") { [weak self] in self?.startRecording(part: part) }
+            item.isEnabled = recorder == nil
+            sub.addItem(item)
+        }
+        sub.addItem(.separator())
+        sub.addItem(ClosureMenuItem(title: "Show Recordings in Finder") {
+            try? FileManager.default.createDirectory(at: GestureRecorder.folder, withIntermediateDirectories: true)
+            NSWorkspace.shared.open(GestureRecorder.folder)
+        })
+        parent.submenu = sub
+        return parent
     }
 
     private func displayMenu() -> NSMenuItem {
