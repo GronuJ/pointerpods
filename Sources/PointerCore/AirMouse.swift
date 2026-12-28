@@ -8,7 +8,7 @@ import Foundation
 /// Only the beam (see `BeamCalibration`) counts, so twisting the AirPod doesn't move the dot.
 public struct AirMouse: Sendable {
     /// How far the dot moves per degree, as a share of the screen's width.
-    public static let slowGain = 0.004, fastGain = 0.018
+    public static let slowGain = 0.0032, fastGain = 0.0145
     /// Turning slower than the first is all aiming, faster than the second all travelling, in °/s.
     public static let slowSpeed = 5.0, fastSpeed = 60.0
     /// After a longer gap in the motion the hand is somewhere else, and the dot stays put (s).
