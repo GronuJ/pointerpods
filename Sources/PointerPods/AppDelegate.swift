@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var calibration: CalibrationSession?
     private var gestures = GestureDetector()
     private var recorder: GestureRecorder?
+    private let setup = SetupController()
 
     /// Smoothing per sample, then smooth playback at the display's frame rate.
     private var filterX = Smoothing.medium.makeFilter()
@@ -82,6 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             startRecording(part: CommandLine.arguments.dropFirst(i + 1).first.flatMap(Int.init) ?? 1)
         } else if CommandLine.arguments.contains("--calibrate") {
             startCalibration()
+        } else if CommandLine.arguments.contains("--setup") || (!simulate && !prefs.hasSeenSetup && headAxes == nil && handBeam == nil) {
+            showSetup()
         } else if simulate || CommandLine.arguments.contains("--show") {
             setVisible(true)
         }
@@ -127,9 +130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusIcon()
     }
 
-    /// Motion runs while the dot is shown, or while hand gestures are listened for.
+    /// Motion runs while the dot is shown, while hand gestures are listened for, and during the setup.
     private func updateMotion() {
-        if visible || gesturesActive { source.start() } else { source.stop() }
+        if visible || gesturesActive || setup.model != nil { source.start() } else { source.stop() }
     }
 
     private func targetScreen() -> NSScreen? {
@@ -161,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                        gravity: sample.currentGravity, time: sample.time) {
             handleGesture(gesture, time: sample.time)
         }
+        setup.model?.feed(sample)
         guard visible else { return }
         if sample.deviceChanged {
             resetSmoothing()
@@ -376,29 +380,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resetSmoothing()
         Log.write("mode: \(newMode.rawValue)")
         updateMotion()
-        if newMode == .hand { explainHandMode() }
     }
 
-    private func explainHandMode() {
-        let alert = NSAlert()
-        alert.messageText = "Point with an AirPod in your hand"
-        alert.informativeText = """
-        1. Turn off Automatic Ear Detection (System Settings › Bluetooth › ⓘ next to your AirPods). \
-        Otherwise the AirPod stops sending motion as soon as it leaves your ear.
-        2. Put the other AirPod in the case, so the Mac follows the one in your hand.
-        3. Press ⌃⌥K to calibrate: hold the AirPod like a laser pointer and point with your whole \
-        arm at the middle and then at the four corners.
+    // MARK: - Setup
 
-        During a slideshow, double-tap the AirPod or flick your wrist to the right for the next \
-        slide, and flick to the left for the previous one.
-        """
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Open Bluetooth Settings")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
-            NSWorkspace.shared.open(url)
+    private func showSetup(step: SetupModel.Step = .mode) {
+        guard recorder == nil else { return }
+        calibration = nil
+        if visible { setVisible(false) }
+        let model = SetupModel(mode: mode, step: step)
+        model.onMode = { [weak self] in self?.setMode($0) }
+        model.onRecenter = { [weak self] in self?.source.recenter() }
+        model.onCalibrate = { [weak self] in
+            // In this order the motion keeps running.
+            self?.startCalibration()
+            self?.setup.close()
         }
+        setup.onClose = { [weak self] in self?.updateMotion() }
+        setup.show(model)
+        prefs.hasSeenSetup = true
+        updateMotion()
+        source.recenter()
     }
 
     /// Repeated dropouts while pointing usually mean Automatic Ear Detection is on and the
@@ -439,10 +441,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         resetItem.target = self
         resetItem.isEnabled = isCalibrated
         menu.addItem(resetItem)
+        menu.addItem(ClosureMenuItem(title: "Set Up…") { [weak self] in self?.showSetup() })
 
         menu.addItem(.separator())
         for option in ControlMode.allCases {
-            let modeItem = ClosureMenuItem(title: option.title) { [weak self] in self?.setMode(option) }
+            let modeItem = ClosureMenuItem(title: option.title) { [weak self] in
+                guard let self, option != self.mode else { return }
+                self.setMode(option)
+                // The hand needs a few things first.
+                if option == .hand, self.handBeam == nil { self.showSetup(step: .connect) }
+            }
             modeItem.state = option == mode ? .on : .off
             menu.addItem(modeItem)
         }

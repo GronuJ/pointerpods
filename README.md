@@ -55,8 +55,12 @@ open ~/Applications/PointerPods.app
 
 The first time you switch the pointer on, macOS asks for **Motion & Fitness** access — allow it. The
 first time you squeeze an AirPods stem during a slideshow, macOS asks whether PointerPods may
-control **PowerPoint**. Allow that too. Nothing else is needed: the hotkeys don't need
+control **PowerPoint**. Allow that too. **Bluetooth** access is only asked for if you let the
+setup turn off Automatic Ear Detection for you. Nothing else is needed: the hotkeys don't need
 Accessibility access, and the dot doesn't need Screen Recording.
+
+On the first start, a short setup walks you through choosing head or hand, checking that your
+AirPods send motion, and calibrating. *Set Up…* in the menu opens it again.
 
 ## Use
 
@@ -76,7 +80,10 @@ Accessibility access, and the dot doesn't need Screen Recording.
 
 Prefer a real laser-pointer feel? Choose *Point With AirPods › In Your Hand* in the menu.
 
-1. **Turn off Automatic Ear Detection.** Go to System Settings › Bluetooth, click ⓘ next to
+The setup takes you through these steps:
+
+1. **Turn off Automatic Ear Detection.** The setup can do it for you, using a part of macOS that
+   Apple doesn't document. If that fails, go to System Settings › Bluetooth, click ⓘ next to
    your AirPods, and turn it off. Otherwise the AirPod stops sending motion as soon as it
    leaves your ear. PointerPods warns you if the connection keeps dropping. Turn it back on
    after your talk if you like: with it off, music no longer pauses when you take an AirPod
@@ -125,6 +132,7 @@ The menu-bar icon keeps it short:
 |---|---|
 | Show / Hide Pointer, Recenter, Calibrate… | The same as the shortcuts below |
 | Reset Calibration | Back to the defaults for the current mode |
+| Set Up… | The guided setup, step by step |
 | Point With Your Head / an AirPod in Your Hand | Head or hand mode. Each keeps its own calibration |
 | Display | *Automatic* puts the dot on the screen with the PowerPoint slideshow — with Presenter View that's the projector. Or pick a screen |
 | Launch at Login | Start PointerPods with your Mac |

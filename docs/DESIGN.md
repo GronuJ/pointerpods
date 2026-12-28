@@ -33,6 +33,9 @@ The tokens live in code in `Sources/PointerPods/Theme.swift`.
 - The **menu-bar icon** is the ring alone while the pointer is off, and the ring with the dot
   while it is on.
 
+- The **setup window** shows the ring on the left, with the dot following the AirPods live. Its
+  buttons are white, since blue is only for the dot.
+
 ## Type
 
 San Francisco, the system font. Captions are 17 pt medium. Step counters ("2 / 5") use

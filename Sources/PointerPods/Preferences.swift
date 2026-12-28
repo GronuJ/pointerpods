@@ -25,6 +25,11 @@ struct Preferences {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "controlMode") }
     }
 
+    var hasSeenSetup: Bool {
+        get { defaults.bool(forKey: "hasSeenSetup") }
+        nonmutating set { defaults.set(newValue, forKey: "hasSeenSetup") }
+    }
+
     /// A display ID, or nil for "automatic" (the PowerPoint slideshow screen).
     var fixedDisplayID: UInt32? {
         get { (defaults.object(forKey: "fixedDisplayID") as? NSNumber)?.uint32Value }
